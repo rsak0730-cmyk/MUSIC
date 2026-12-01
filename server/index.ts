@@ -1,0 +1,700 @@
+/**
+ * SyncBeat room server.
+ *
+ * One process serves three things on one origin/port:
+ *   1. `/ws`         the realtime room protocol (WebSocket)
+ *   2. `/api/config` runtime configuration (never committed secrets)
+ *   3. the built SPA from `dist/` (in dev, Vite proxies 1 and 2 instead)
+ *
+ * Run: `node server/index.ts` (Node >= 22.6 strips TypeScript natively).
+ */
+
+import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
+import { stat } from 'node:fs/promises';
+import { createReadStream, existsSync } from 'node:fs';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer, WebSocket } from 'ws';
+
+import {
+  LIMITS,
+  PROTOCOL_VERSION,
+  normaliseRoomCode,
+  parseClientMessage,
+  type ErrorCode,
+  type Peer,
+  type ServerMessage,
+} from '../shared/protocol.ts';
+import { RoomRegistry } from './registry.ts';
+import { sanitiseChat } from './room.ts';
+
+export interface SyncServerOptions {
+  port?: number;
+  host?: string;
+  now?: () => number;
+  token?: () => string;
+  /** Directory containing the built client. Missing directory = API/WS only. */
+  staticDir?: string;
+  /** Extra origins allowed to open the socket (besides same-host). */
+  allowedOrigins?: string[];
+  youtubeApiKey?: string | null;
+  /** Disable the 2 s sync ticker (tests drive frames explicitly). */
+  tickMs?: number;
+}
+
+interface Client {
+  id: string;
+  socket: WebSocket;
+  roomCode: string | null;
+  hostToken: string | null;
+  name: string;
+  ip: string;
+  tokens: number;
+  lastRefill: number;
+  alive: boolean;
+}
+
+export interface SyncServer {
+  httpServer: HttpServer;
+  wss: WebSocketServer;
+  registry: RoomRegistry;
+  listen: () => Promise<number>;
+  close: () => Promise<void>;
+  /** Exposed for tests that need to inspect state. */
+  clients: Map<string, Client>;
+}
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ico': 'image/x-icon',
+  '.map': 'application/json; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+
+export function createSyncServer(options: SyncServerOptions = {}): SyncServer {
+  const now = options.now ?? Date.now;
+  const registry = new RoomRegistry(options.token ? { now, token: options.token } : { now });
+  const staticDir = resolve(options.staticDir ?? join(here, '..', 'dist'));
+  const hasStatic = existsSync(join(staticDir, 'index.html'));
+  const allowedOrigins = new Set(options.allowedOrigins ?? []);
+  const youtubeApiKey = options.youtubeApiKey ?? process.env.YOUTUBE_API_KEY ?? null;
+  const startedAt = now();
+
+  const clients = new Map<string, Client>();
+  const sockets = new WeakMap<WebSocket, Client>();
+  let clientSeq = 0;
+
+  const send = (socket: WebSocket, message: ServerMessage): void => {
+    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+  };
+
+  const error = (client: Client, code: ErrorCode, message?: string): void => {
+    send(client.socket, { type: 'ERROR', code, message: message ?? code });
+  };
+
+  /* ---------------------------------------------------------------- HTTP */
+
+  const httpServer = createServer(async (req, res) => {
+    setSecurityHeaders(res);
+    const url = new URL(req.url ?? '/', 'http://localhost');
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204).end();
+      return;
+    }
+
+    if (url.pathname === '/api/health') {
+      json(res, 200, {
+        ok: true,
+        rooms: registry.count,
+        peers: registry.peerCount,
+        uptimeMs: now() - startedAt,
+        protocol: PROTOCOL_VERSION,
+      });
+      return;
+    }
+
+    if (url.pathname === '/api/config') {
+      // Never cache: the key may be rotated on the host without a redeploy.
+      res.setHeader('Cache-Control', 'no-store');
+      json(res, 200, {
+        protocol: PROTOCOL_VERSION,
+        wsPath: '/ws',
+        // Absent key => client shows "paste a key in Settings" instead of failing silently.
+        youtubeApiKey: youtubeApiKey ?? null,
+        features: { reactions: true, queue: true, hostMigration: true, chat: true },
+      });
+      return;
+    }
+
+    if (url.pathname.startsWith('/api/')) {
+      json(res, 404, { error: 'not_found' });
+      return;
+    }
+
+    await serveStatic(req, res, url.pathname);
+  });
+
+  async function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
+    if (!hasStatic) {
+      res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end(
+        'SyncBeat API is running, but the client has not been built.\n' +
+          'Run `npm run build` then `npm start`, or use `npm run dev`.\n',
+      );
+      return;
+    }
+
+    let filePath = safeJoin(staticDir, pathname);
+    if (!filePath) {
+      res.writeHead(403).end('Forbidden');
+      return;
+    }
+
+    const info = await stat(filePath).catch(() => null);
+    if (!info || info.isDirectory()) {
+      // SPA fallback: /room/ABCDEF and friends all boot the app shell.
+      filePath = join(staticDir, 'index.html');
+      res.setHeader('Cache-Control', 'no-cache');
+    } else if (filePath.includes(`${sep}assets${sep}`)) {
+      // Vite emits content-hashed filenames under /assets.
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    } else {
+      res.setHeader('Cache-Control', 'no-cache');
+    }
+
+    res.setHeader('Content-Type', MIME[extname(filePath).toLowerCase()] ?? 'application/octet-stream');
+    if (req.method === 'HEAD') {
+      res.writeHead(200).end();
+      return;
+    }
+    res.writeHead(200);
+    createReadStream(filePath)
+      .on('error', () => res.destroy())
+      .pipe(res);
+  }
+
+  /* ----------------------------------------------------------- WebSocket */
+
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: LIMITS.maxFrameBytes,
+    perMessageDeflate: false,
+  });
+
+  httpServer.on('upgrade', (req, socket, head) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    if (url.pathname !== '/ws') {
+      socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    if (!originAllowed(req)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+  });
+
+  function originAllowed(req: IncomingMessage): boolean {
+    const origin = req.headers.origin;
+    // Non-browser clients (tests, native shells) send no Origin.
+    if (!origin) return true;
+    if (allowedOrigins.has(origin) || allowedOrigins.has('*')) return true;
+    try {
+      const host = new URL(origin).host;
+      return host === req.headers.host;
+    } catch {
+      return false;
+    }
+  }
+
+  wss.on('connection', (socket: WebSocket, req: IncomingMessage) => {
+    const client: Client = {
+      id: `u${(++clientSeq).toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      socket,
+      roomCode: null,
+      hostToken: null,
+      name: 'Guest',
+      ip: req.socket.remoteAddress ?? 'unknown',
+      tokens: LIMITS.rateLimit.capacity,
+      lastRefill: now(),
+      alive: true,
+    };
+    clients.set(client.id, client);
+    sockets.set(socket, client);
+    send(socket, { type: 'WELCOME', clientId: client.id, serverTime: now(), protocol: PROTOCOL_VERSION });
+
+    socket.on('pong', () => {
+      client.alive = true;
+    });
+
+    socket.on('message', (data, isBinary) => {
+      if (isBinary) return;
+      if (!takeToken(client)) {
+        error(client, 'rate_limited', 'Slow down');
+        return;
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(data.toString());
+      } catch {
+        error(client, 'bad_message');
+        return;
+      }
+      const message = parseClientMessage(parsed);
+      if (!message) {
+        error(client, 'bad_message');
+        return;
+      }
+      handle(client, message);
+    });
+
+    socket.on('close', () => {
+      clients.delete(client.id);
+      dropFromRoom(client, false);
+    });
+
+    socket.on('error', () => {
+      clients.delete(client.id);
+      dropFromRoom(client, false);
+    });
+  });
+
+  function takeToken(client: Client): boolean {
+    const refill = ((now() - client.lastRefill) / 1000) * LIMITS.rateLimit.refillPerSecond;
+    client.tokens = Math.min(LIMITS.rateLimit.capacity, client.tokens + refill);
+    client.lastRefill = now();
+    if (client.tokens < 1) return false;
+    client.tokens -= 1;
+    return true;
+  }
+
+  const broadcast = (roomCode: string, message: ServerMessage, excludeId?: string): void => {
+    for (const client of clients.values()) {
+      if (client.roomCode !== roomCode) continue;
+      if (excludeId && client.id === excludeId) continue;
+      send(client.socket, message);
+    }
+  };
+
+  const peerListFor = (roomCode: string): Peer[] | null => {
+    const room = registry.get(roomCode);
+    return room ? room.peerList() : null;
+  };
+
+  const broadcastPeers = (roomCode: string): void => {
+    const peers = peerListFor(roomCode);
+    if (peers) broadcast(roomCode, { type: 'PEER_LIST', peers });
+  };
+
+  /* ------------------------------------------------------------- handlers */
+
+  function handle(client: Client, message: ReturnType<typeof parseClientMessage> & {}): void {
+    const room = client.roomCode ? registry.get(client.roomCode) : undefined;
+
+    switch (message.type) {
+      case 'PING': {
+        send(client.socket, { type: 'PONG', t0: message.t0, serverTime: now() });
+        if (room && client.roomCode) {
+          room.setRtt(client.id, now() - message.t0);
+        }
+        return;
+      }
+
+      case 'CREATE_ROOM': {
+        if (client.roomCode) return error(client, 'already_in_room');
+        const result = registry.create({ id: client.id, name: message.name }, message.code);
+        if ('error' in result) {
+          return error(client, result.error === 'invalid_code' ? 'invalid_code' : 'server_busy');
+        }
+        client.roomCode = result.room.code;
+        client.hostToken = result.room.hostToken;
+        client.name = message.name;
+        sendRoomState(client, result.room.code);
+        return;
+      }
+
+      case 'JOIN_ROOM': {
+        if (client.roomCode) return error(client, 'already_in_room');
+        const code = normaliseRoomCode(message.code);
+        const target = registry.get(code);
+        if (!target) return error(client, 'room_not_found');
+        const joinResult = target.join({ id: client.id, name: message.name });
+        if (!joinResult.ok) return error(client, joinResult.code);
+        client.roomCode = target.code;
+        client.name = message.name;
+        sendRoomState(client, target.code);
+        broadcastPeers(target.code);
+        sendSystemChat(target.code);
+        const frame = target.frame('join');
+        if (frame) broadcast(target.code, { type: 'SYNC', frame });
+        return;
+      }
+
+      case 'LEAVE_ROOM': {
+        if (!room) return error(client, 'not_in_room');
+        dropFromRoom(client, false);
+        return;
+      }
+
+      case 'SET_NAME': {
+        if (!room) return error(client, 'not_in_room');
+        const result = room.setName(client.id, message.name);
+        if (!result.ok) return error(client, result.code);
+        broadcastPeers(room.code);
+        return;
+      }
+
+      case 'RESYNC': {
+        if (!room) return error(client, 'not_in_room');
+        const frame = room.frame('tick');
+        if (frame) send(client.socket, { type: 'SYNC', frame });
+        return;
+      }
+
+      case 'PLAY_MEDIA': {
+        if (!room) return error(client, 'not_in_room');
+        const result = room.play(message.item, client.id, client.hostToken);
+        if (!result.ok) return error(client, result.code);
+        broadcast(room.code, { type: 'NOW_PLAYING', nowPlaying: room.snapshot().nowPlaying });
+        broadcast(room.code, { type: 'SYNC', frame: result.value });
+        broadcast(room.code, { type: 'QUEUE_UPDATED', queue: room.snapshot().queue });
+        return;
+      }
+
+      case 'PLAY_QUEUE_ITEM': {
+        if (!room) return error(client, 'not_in_room');
+        const result = room.playFromQueue(message.itemId, client.id, client.hostToken);
+        if (!result.ok) return error(client, result.code);
+        broadcast(room.code, { type: 'NOW_PLAYING', nowPlaying: room.snapshot().nowPlaying });
+        broadcast(room.code, { type: 'SYNC', frame: result.value });
+        broadcast(room.code, { type: 'QUEUE_UPDATED', queue: room.snapshot().queue });
+        return;
+      }
+
+      case 'CONTROL': {
+        if (!room) return error(client, 'not_in_room');
+        if (message.action === 'next' || message.action === 'previous') {
+          const result =
+            message.action === 'next'
+              ? room.next(client.id, client.hostToken)
+              : room.previous(client.id, client.hostToken);
+          if (!result.ok) return error(client, result.code);
+          broadcast(room.code, { type: 'NOW_PLAYING', nowPlaying: room.snapshot().nowPlaying });
+          broadcast(room.code, { type: 'QUEUE_UPDATED', queue: room.snapshot().queue });
+          if (result.value) broadcast(room.code, { type: 'SYNC', frame: result.value });
+          return;
+        }
+        const result = room.setPlaying(message.action === 'play', client.id, client.hostToken);
+        if (!result.ok) return error(client, result.code);
+        broadcast(room.code, { type: 'NOW_PLAYING', nowPlaying: room.snapshot().nowPlaying });
+        broadcast(room.code, { type: 'SYNC', frame: result.value });
+        return;
+      }
+
+      case 'SEEK': {
+        if (!room) return error(client, 'not_in_room');
+        const result = room.seek(message.positionMs, client.id, client.hostToken);
+        if (!result.ok) return error(client, result.code);
+        broadcast(room.code, { type: 'NOW_PLAYING', nowPlaying: room.snapshot().nowPlaying });
+        broadcast(room.code, { type: 'SYNC', frame: result.value });
+        return;
+      }
+
+      case 'ENDED': {
+        if (!room) return error(client, 'not_in_room');
+        // Members' ENDED is advisory: only the host's own playback advances.
+        if (!room.isHost(client.id)) return;
+        const result = room.ended(message.itemId);
+        if (!result.ok) return error(client, result.code);
+        broadcast(room.code, { type: 'NOW_PLAYING', nowPlaying: room.snapshot().nowPlaying });
+        broadcast(room.code, { type: 'QUEUE_UPDATED', queue: room.snapshot().queue });
+        if (result.value) broadcast(room.code, { type: 'SYNC', frame: result.value });
+        return;
+      }
+
+      case 'QUEUE_ADD': {
+        if (!room) return error(client, 'not_in_room');
+        const result = room.queueAdd(
+          { ...message.item, addedById: client.id, addedByName: client.name },
+          client.id,
+        );
+        if (!result.ok) return error(client, result.code);
+        broadcast(room.code, { type: 'QUEUE_UPDATED', queue: result.value });
+        return;
+      }
+
+      case 'QUEUE_REMOVE': {
+        if (!room) return error(client, 'not_in_room');
+        const result = room.queueRemove(message.itemId, client.id);
+        if (!result.ok) return error(client, result.code);
+        broadcast(room.code, { type: 'QUEUE_UPDATED', queue: result.value });
+        return;
+      }
+
+      case 'QUEUE_MOVE': {
+        if (!room) return error(client, 'not_in_room');
+        const result = room.queueMove(message.itemId, message.toIndex, client.id);
+        if (!result.ok) return error(client, result.code);
+        broadcast(room.code, { type: 'QUEUE_UPDATED', queue: result.value });
+        return;
+      }
+
+      case 'QUEUE_CLEAR': {
+        if (!room) return error(client, 'not_in_room');
+        const result = room.queueClear(client.id, client.hostToken);
+        if (!result.ok) return error(client, result.code);
+        broadcast(room.code, { type: 'QUEUE_UPDATED', queue: result.value });
+        return;
+      }
+
+      case 'CHAT_SEND': {
+        if (!room) return error(client, 'not_in_room');
+        const result = room.chat(sanitiseChat(message.text), client.id);
+        if (!result.ok) return error(client, result.code);
+        broadcast(room.code, { type: 'CHAT', message: result.value });
+        return;
+      }
+
+      case 'REACTION': {
+        if (!room) return error(client, 'not_in_room');
+        if (!LIMITS.reactionEmojis.includes(message.emoji as (typeof LIMITS.reactionEmojis)[number])) {
+          return error(client, 'invalid_payload');
+        }
+        broadcast(room.code, {
+          type: 'REACTION',
+          id: `r${now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+          emoji: message.emoji,
+          authorName: room.peer(client.id)?.name ?? 'Guest',
+          ts: now(),
+        });
+        return;
+      }
+
+      case 'CLOSE_ROOM': {
+        if (!room) return error(client, 'not_in_room');
+        if (!room.ownsToken(client.id, client.hostToken)) return error(client, 'not_host');
+        registry.delete(room.code);
+        for (const c of clients.values()) {
+          if (c.roomCode !== room.code) continue;
+          send(c.socket, { type: 'ROOM_CLOSED', reason: 'host_closed' });
+          c.roomCode = null;
+          c.hostToken = null;
+        }
+        return;
+      }
+    }
+  }
+
+  function sendRoomState(client: Client, code: string): void {
+    const room = registry.get(code);
+    if (!room) return;
+    send(client.socket, {
+      type: 'ROOM_STATE',
+      room: room.snapshot(),
+      you: { id: client.id, role: room.isHost(client.id) ? 'host' : 'member', hostToken: client.hostToken },
+    });
+  }
+
+  function sendSystemChat(code: string): void {
+    const room = registry.get(code);
+    if (!room) return;
+    const latest = room.snapshot().chat.at(-1);
+    if (latest?.system) broadcast(code, { type: 'CHAT', message: latest });
+  }
+
+  function dropFromRoom(client: Client, announce: boolean): void {
+    if (!client.roomCode) return;
+    const room = registry.get(client.roomCode);
+    const code = client.roomCode;
+    client.roomCode = null;
+    client.hostToken = null;
+    if (!room) return;
+
+    const outcome = room.leave(client.id);
+    if (outcome.roomClosed) {
+      registry.delete(code);
+      return;
+    }
+    if (announce) {
+      const latest = room.snapshot().chat.at(-1);
+      if (latest?.system) broadcast(code, { type: 'CHAT', message: latest });
+    }
+    if (outcome.migrated) {
+      const promoted = clients.get(outcome.migrated.peerId);
+      if (promoted) promoted.hostToken = outcome.migrated.hostToken;
+      for (const c of clients.values()) {
+        if (c.roomCode !== code) continue;
+        if (c.id === outcome.migrated.peerId) {
+          send(c.socket, {
+            type: 'ROOM_STATE',
+            room: room.snapshot(),
+            you: { id: c.id, role: 'host', hostToken: outcome.migrated.hostToken },
+          });
+        } else {
+          send(c.socket, {
+            type: 'HOST_CHANGED',
+            hostId: outcome.migrated.peerId,
+            room: room.snapshot(),
+            hostToken: '',
+          });
+        }
+      }
+    }
+    broadcastPeers(code);
+  }
+
+  /* -------------------------------------------------------------- tickers */
+
+  const tickMs = options.tickMs ?? 2000;
+  const ticker =
+    tickMs > 0
+      ? setInterval(() => {
+          for (const room of registry.list()) {
+            if (!room.snapshot().nowPlaying?.playing) continue;
+            const frame = room.frame('tick');
+            if (frame) broadcast(room.code, { type: 'SYNC', frame });
+          }
+        }, tickMs)
+      : null;
+  ticker?.unref?.();
+
+  const heartbeat = setInterval(() => {
+    for (const client of clients.values()) {
+      if (!client.alive) {
+        client.socket.terminate();
+        continue;
+      }
+      client.alive = false;
+      try {
+        client.socket.ping();
+      } catch {
+        /* socket already gone */
+      }
+    }
+  }, LIMITS.heartbeatMs);
+  heartbeat.unref?.();
+
+  const sweeper = setInterval(() => registry.sweep(), 5 * 60 * 1000);
+  sweeper.unref?.();
+
+  /* ---------------------------------------------------------------- close */
+
+  const listen = (): Promise<number> =>
+    new Promise((resolveListen, reject) => {
+      httpServer.once('error', reject);
+      httpServer.listen(options.port ?? Number(process.env.PORT ?? 8080), options.host ?? '0.0.0.0', () => {
+        httpServer.off('error', reject);
+        const address = httpServer.address();
+        resolveListen(typeof address === 'object' && address ? address.port : 0);
+      });
+    });
+
+  const close = async (): Promise<void> => {
+    if (ticker) clearInterval(ticker);
+    clearInterval(heartbeat);
+    clearInterval(sweeper);
+    for (const client of clients.values()) {
+      send(client.socket, { type: 'ROOM_CLOSED', reason: 'server_shutdown' });
+      client.socket.close(1001, 'shutting down');
+    }
+    clients.clear();
+    await new Promise<void>((r) => wss.close(() => r()));
+    await new Promise<void>((r) => httpServer.close(() => r()));
+  };
+
+  return { httpServer, wss, registry, listen, close, clients };
+}
+
+/* ------------------------------------------------------------- utilities */
+
+function setSecurityHeaders(res: ServerResponse): void {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader(
+    'Permissions-Policy',
+    'camera=(), microphone=(), geolocation=(), interest-cohort=(), payment=()',
+  );
+  // CSP is intentionally permissive for YouTube's iframe + API but blocks everything else.
+  res.setHeader(
+    'Content-Security-Policy',
+    [
+      "default-src 'self'",
+      "script-src 'self' https://www.youtube.com https://s.ytimg.com",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' https://i.ytimg.com https://yt3.ggpht.com data: blob:",
+      "font-src 'self' data:",
+      "media-src 'self' blob:",
+      "connect-src 'self' ws: wss: https://www.googleapis.com",
+      'frame-src https://www.youtube.com https://www.youtube-nocookie.com',
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'none'",
+      "frame-ancestors 'self'",
+    ].join('; '),
+  );
+}
+
+function json(res: ServerResponse, status: number, body: unknown): void {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(payload),
+    'cache-control': 'no-store',
+  });
+  res.end(payload);
+}
+
+function safeJoin(root: string, pathname: string): string | null {
+  const decoded = decodeURIComponent(pathname.split('?')[0] ?? '/');
+  const target = normalize(join(root, decoded));
+  if (target !== root && !target.startsWith(root + sep)) return null;
+  return target;
+}
+
+/* ---------------------------------------------------------- boot script */
+
+const isDirectRun = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  const server = createSyncServer({
+    youtubeApiKey: process.env.YOUTUBE_API_KEY ?? null,
+    allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').filter(Boolean),
+  });
+  const port = await server.listen();
+  console.log(`SyncBeat listening on http://localhost:${port} (ws: /ws)`);
+  console.log(
+    server.registry.count === 0
+      ? 'Rooms are in-memory: restarting clears them.'
+      : `Restored ${server.registry.count} rooms`,
+  );
+  if (!process.env.YOUTUBE_API_KEY) {
+    console.warn('YOUTUBE_API_KEY is not set — search is disabled until one is provided in Settings.');
+  }
+
+  const shutdown = async (signal: string): Promise<void> => {
+    console.log(`\n${signal} received — closing`);
+    await server.close();
+    process.exit(0);
+  };
+  process.once('SIGINT', () => void shutdown('SIGINT'));
+  process.once('SIGTERM', () => void shutdown('SIGTERM'));
+}
