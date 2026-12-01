@@ -1,0 +1,150 @@
+/* ============================================================================
+   SyncBeat — the glass material
+   Four layers, one primitive. Technique adopted from archisvaze/liquid-glass
+   (MIT): an SVG feDisplacementMap bezel fed by a radial feImage map, composited
+   under backdrop-filter. Chromium refracts through the backdrop; Safari and
+   Firefox get the identical tint/edge/sheen stack without the bevel, which is
+   the documented graceful degradation, not a fallback that looks broken.
+   ========================================================================== */
+
+.glass {
+  position: relative;
+  isolation: isolate;
+  border-radius: var(--glass-radius);
+  background:
+    linear-gradient(180deg, oklch(1 0 0 / 0.1), oklch(1 0 0 / 0.02) 42%),
+    var(--glass-tint);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-sheen), inset 0 -1px 0 var(--glass-inner);
+  border: 1px solid var(--glass-edge-soft);
+  color: var(--text-1);
+  contain: paint;
+}
+
+/* Layer 2 — the refracting bevel. Only applied where the engine supports a
+   filter function inside backdrop-filter (Chromium). The element stays fully
+   usable without it. */
+@supports (backdrop-filter: url(#lg-bevel)) {
+  .glass[data-refract='true'] {
+    -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.55)) saturate(var(--glass-sat))
+      url(#lg-bevel);
+    backdrop-filter: blur(calc(var(--glass-blur) * 0.55)) saturate(var(--glass-sat)) url(#lg-bevel);
+  }
+}
+
+/* Layer 3 — specular sheen + pointer-tracked highlight */
+.glass::before,
+.glass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.glass::before {
+  background:
+    radial-gradient(
+      120px 90px at var(--mx, 20%) var(--my, 0%),
+      oklch(1 0 0 / 0.28),
+      oklch(1 0 0 / 0) 70%
+    ),
+    linear-gradient(160deg, oklch(1 0 0 / 0.12), oklch(1 0 0 / 0) 38%);
+  opacity: var(--sheen, 0.9);
+  transition: opacity var(--t-med) var(--ease-out);
+}
+
+.glass::after {
+  box-shadow:
+    inset 0 0 0 1px oklch(1 0 0 / 0.16),
+    inset 0 -10px 24px -18px oklch(1 0 0 / 0.5);
+  mix-blend-mode: plus-lighter;
+  opacity: 0.75;
+}
+
+/* Layer 4 — edge highlight that turns with the light source */
+.glass[data-edge='lit'] {
+  background-image:
+    linear-gradient(
+      145deg,
+      oklch(1 0 0 / 0.22) 0%,
+      oklch(1 0 0 / 0.04) 22%,
+      oklch(1 0 0 / 0) 48%,
+      oklch(1 0 0 / 0.03) 78%,
+      oklch(1 0 0 / 0.16) 100%
+    ),
+    linear-gradient(180deg, oklch(1 0 0 / 0.08), oklch(1 0 0 / 0) 40%),
+    var(--glass-tint);
+}
+
+/* Weight tiers — budget: <= 12 glass surfaces on screen, this keeps that cheap */
+.glass[data-tier='hero'] {
+  --glass-blur: 28px;
+  --glass-radius: var(--r-xl);
+  background-color: oklch(0.4 0.04 265 / 0.1);
+}
+
+.glass[data-tier='panel'] {
+  --glass-blur: 20px;
+}
+
+.glass[data-tier='dock'] {
+  --glass-blur: 24px;
+  --glass-radius: var(--r-pill);
+  background-color: var(--glass-tint-strong);
+}
+
+.glass[data-tier='chip'] {
+  --glass-blur: 12px;
+  --glass-radius: var(--r-pill);
+  background-color: oklch(1 0 0 / 0.06);
+}
+
+/* Press / hover feedback shared by every interactive glass surface */
+.glass[data-interactive='true'] {
+  cursor: pointer;
+  transition:
+    transform var(--t-fast) var(--ease-spring),
+    box-shadow var(--t-med) var(--ease-out),
+    border-color var(--t-med) var(--ease-out);
+  transform: translateZ(0) scale(var(--press-scale, 1));
+}
+
+@media (hover: hover) {
+  .glass[data-interactive='true']:hover {
+    border-color: var(--glass-edge);
+    box-shadow:
+      var(--glass-shadow),
+      inset 0 1px 0 oklch(1 0 0 / 0.28),
+      0 0 0 1px oklch(1 0 0 / 0.06);
+    --sheen: 1;
+  }
+}
+
+.glass[data-interactive='true']:active {
+  --press-scale: 0.985;
+}
+
+/* Inner wells (inputs, video stage, list container) */
+.glass-well {
+  border-radius: var(--r-md);
+  background: linear-gradient(180deg, oklch(0 0 0 / 0.34), oklch(0 0 0 / 0.18));
+  box-shadow:
+    inset 0 2px 6px oklch(0 0 0 / 0.5),
+    inset 0 -1px 0 oklch(1 0 0 / 0.06);
+  border: 1px solid oklch(1 0 0 / 0.07);
+}
+
+/* Focus ring that reads on glass */
+:where(button, a, input, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: inherit;
+}
+
+/* Utility: a soft accent wash used behind the equaliser and play button */
+.accent-glow {
+  box-shadow: 0 0 0 1px oklch(1 0 0 / 0.14), 0 10px 40px -10px var(--accent-glow);
+}

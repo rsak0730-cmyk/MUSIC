@@ -1,0 +1,152 @@
+/* ============================================================================
+   SyncBeat — design tokens
+   Cool aurora glass. Every colour, blur, spring and radius the UI uses comes
+   from this file so the three presets (aurora / studio / adaptive) only need to
+   override a handful of custom properties.
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+
+  /* ---- stage (the thing glass refracts) ---- */
+  --stage-0: #05060f;
+  --stage-1: #0a0c1d;
+  --aurora-1: oklch(0.62 0.24 292);   /* violet */
+  --aurora-2: oklch(0.72 0.17 215);   /* cyan */
+  --aurora-3: oklch(0.58 0.22 330);   /* magenta */
+  --aurora-4: oklch(0.70 0.15 190);   /* teal */
+
+  /* ---- text ---- */
+  --text-1: oklch(0.97 0.01 260);
+  --text-2: oklch(0.86 0.02 260);
+  --text-3: oklch(0.72 0.03 265);     /* ≥ 4.5:1 on the glass stage */
+  --text-inverse: oklch(0.18 0.03 270);
+
+  /* ---- accent (drives buttons, rings, live dots) ---- */
+  --accent: oklch(0.78 0.16 205);
+  --accent-strong: oklch(0.86 0.14 195);
+  --accent-ink: oklch(0.2 0.04 250);
+  --accent-glow: oklch(0.8 0.18 205 / 0.45);
+
+  /* ---- glass material ---- */
+  --glass-tint: oklch(0.62 0.05 265 / 0.16);
+  --glass-tint-strong: oklch(0.55 0.06 265 / 0.28);
+  --glass-sheen: oklch(1 0 0 / 0.14);
+  --glass-edge: oklch(1 0 0 / 0.32);
+  --glass-edge-soft: oklch(1 0 0 / 0.12);
+  --glass-inner: oklch(0 0 0 / 0.22);
+  --glass-blur: 20px;
+  --glass-sat: 165%;
+  --glass-bright: 1.08;
+  --glass-refract: 1;          /* 0 disables the SVG displacement layer */
+  --glass-radius: 24px;
+  --glass-shadow: 0 24px 60px -20px oklch(0.1 0.05 270 / 0.85), 0 2px 8px -2px oklch(0 0 0 / 0.5);
+
+  /* ---- status ---- */
+  --ok: oklch(0.82 0.17 155);
+  --warn: oklch(0.84 0.16 85);
+  --danger: oklch(0.72 0.2 25);
+
+  /* ---- radii ---- */
+  --r-xs: 8px;
+  --r-sm: 12px;
+  --r-md: 18px;
+  --r-lg: 24px;
+  --r-xl: 32px;
+  --r-pill: 999px;
+
+  /* ---- space (4px rhythm) ---- */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --s-10: 40px;
+  --s-12: 48px;
+  --s-16: 64px;
+
+  /* ---- type ---- */
+  --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace;
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.8125rem;
+  --fs-base: 0.9375rem;
+  --fs-md: 1.0625rem;
+  --fs-lg: 1.25rem;
+  --fs-xl: 1.625rem;
+  --fs-2xl: 2.125rem;
+  --fs-3xl: clamp(2.4rem, 5vw, 3.4rem);
+  --tracking-tight: -0.02em;
+  --tracking-wide: 0.08em;
+
+  /* ---- motion ---- */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --t-fast: 140ms;
+  --t-med: 260ms;
+  --t-slow: 520ms;
+
+  /* ---- layout ---- */
+  --shell-max: 1180px;
+  --dock-h: 84px;
+  --z-stage: 0;
+  --z-content: 10;
+  --z-dock: 30;
+  --z-sheet: 60;
+  --z-toast: 80;
+}
+
+/* Curated presets ---------------------------------------------------------- */
+
+:root[data-palette='studio'] {
+  --aurora-1: oklch(0.7 0.17 70);
+  --aurora-2: oklch(0.8 0.14 95);
+  --aurora-3: oklch(0.62 0.16 40);
+  --aurora-4: oklch(0.75 0.12 120);
+  --accent: oklch(0.84 0.16 85);
+  --accent-strong: oklch(0.9 0.13 95);
+  --accent-ink: oklch(0.24 0.05 70);
+  --accent-glow: oklch(0.86 0.16 85 / 0.45);
+  --glass-tint: oklch(0.6 0.06 70 / 0.18);
+  --stage-0: #0b0906;
+  --stage-1: #14100a;
+}
+
+:root[data-palette='adaptive'] {
+  /* --aurora-* and --accent are overwritten at runtime from the artwork. */
+}
+
+/* Accessibility / hardware escape hatches ----------------------------------- */
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-blur: 0px;
+    --glass-refract: 0;
+    --glass-tint: oklch(0.2 0.02 265 / 0.92);
+    --glass-tint-strong: oklch(0.24 0.02 265 / 0.96);
+  }
+}
+
+:root[data-glass='lite'] {
+  --glass-blur: 10px;
+  --glass-refract: 0;
+}
+
+:root[data-glass='off'] {
+  --glass-blur: 0px;
+  --glass-refract: 0;
+  --glass-tint: oklch(0.22 0.02 265 / 0.94);
+  --glass-tint-strong: oklch(0.26 0.02 265 / 0.97);
+  --glass-shadow: 0 12px 32px -16px oklch(0 0 0 / 0.9);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-fast: 1ms;
+    --t-med: 1ms;
+    --t-slow: 1ms;
+  }
+}

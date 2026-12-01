@@ -1,0 +1,237 @@
+/* ============================================================================
+   Pieces that only appear in the room / sheets
+   ========================================================================== */
+
+.nowish {
+  display: grid;
+  gap: 2px;
+  text-align: center;
+  padding-top: var(--s-1);
+}
+
+.nowish .now__title {
+  font-size: var(--fs-xl);
+  font-weight: 680;
+  letter-spacing: -0.02em;
+}
+
+.peers {
+  padding: var(--s-4);
+}
+
+/* artwork placeholder (empty state) ---------------------------------------- */
+
+.artwork__placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(60% 60% at 50% 45%, oklch(0.42 0.12 285 / 0.55), transparent 70%),
+    linear-gradient(160deg, oklch(0.26 0.05 275), oklch(0.14 0.03 265));
+}
+
+.artwork__rings {
+  position: relative;
+  width: 46%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+}
+
+.artwork__rings span {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid oklch(1 0 0 / 0.18);
+  animation: ring-pulse 4.5s var(--ease-in-out) infinite;
+}
+.artwork__rings span:nth-child(2) {
+  inset: 16%;
+  animation-delay: -1.5s;
+}
+.artwork__rings span:nth-child(3) {
+  inset: 32%;
+  background: radial-gradient(circle, var(--accent), transparent 70%);
+  border: 0;
+  opacity: 0.5;
+  animation-delay: -3s;
+}
+
+@keyframes ring-pulse {
+  0%,
+  100% {
+    transform: scale(0.92);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scale(1.04);
+    opacity: 0.8;
+  }
+}
+
+/* invite code -------------------------------------------------------------- */
+
+.invite-code {
+  display: flex;
+  justify-content: center;
+  gap: var(--s-2);
+}
+
+.invite-code span {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 58px;
+  border-radius: var(--r-sm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xl);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  background: oklch(0 0 0 / 0.32);
+  border: 1px solid oklch(1 0 0 / 0.14);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.14);
+}
+
+/* settings controls -------------------------------------------------------- */
+
+.segmented {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--r-pill);
+  background: oklch(0 0 0 / 0.3);
+  border: 1px solid oklch(1 0 0 / 0.09);
+  border: 0;
+  margin: 0;
+}
+
+.segmented legend {
+  padding-bottom: var(--s-2);
+}
+
+.segmented__opt {
+  position: relative;
+  flex: 1;
+  text-align: center;
+  cursor: pointer;
+}
+
+.segmented__opt input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segmented__opt span {
+  display: block;
+  padding: 8px 10px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: capitalize;
+  color: var(--text-3);
+  transition: background var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out);
+}
+
+.segmented__opt input:checked + span {
+  color: var(--accent-ink);
+  background: linear-gradient(180deg, var(--accent-strong), var(--accent));
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.5);
+}
+
+.segmented__opt input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.switch input {
+  appearance: none;
+  width: 42px;
+  height: 24px;
+  border-radius: var(--r-pill);
+  background: oklch(0 0 0 / 0.4);
+  border: 1px solid oklch(1 0 0 / 0.12);
+  position: relative;
+  transition: background var(--t-fast) var(--ease-out);
+  cursor: pointer;
+  flex: none;
+}
+
+.switch input::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: oklch(1 0 0 / 0.9);
+  transition: transform var(--t-fast) var(--ease-spring);
+}
+
+.switch input:checked {
+  background: var(--accent);
+}
+
+.switch input:checked::after {
+  transform: translateX(18px);
+}
+
+.sheet__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+  padding-top: var(--s-2);
+}
+
+.linklike {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font: inherit;
+}
+
+/* room exit ----------------------------------------------------------------- */
+
+.leave {
+  display: flex;
+  justify-content: center;
+  padding-top: var(--s-1);
+}
+
+/* narrow screens ----------------------------------------------------------- */
+
+@media (max-width: 460px) {
+  .code-entry {
+    gap: 6px;
+  }
+  .code-box {
+    width: 40px;
+    height: 52px;
+  }
+  .invite-code span {
+    width: 38px;
+    height: 50px;
+  }
+  .transport {
+    padding: var(--s-3) var(--s-4);
+  }
+  .play {
+    width: 60px;
+    height: 60px;
+  }
+  .hero__title {
+    font-size: clamp(2rem, 9vw, 2.6rem);
+  }
+}
