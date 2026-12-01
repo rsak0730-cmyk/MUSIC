@@ -35,7 +35,7 @@ describe('android resources', () => {
       if (!file.endsWith('.xml')) continue;
       const source = readFileSync(file, 'utf8');
       for (const match of source.matchAll(/<!--([\s\S]*?)-->/g)) {
-        expect(match[1].includes('--'), `${file} comment contains "--"`).toBe(false);
+        expect((match[1] ?? '').includes('--'), `${file} comment contains "--"`).toBe(false);
       }
     }
   });
