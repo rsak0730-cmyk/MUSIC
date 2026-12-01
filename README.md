@@ -28,11 +28,54 @@ Home · Explore · Library · Listening Rooms · Web Features · Settings
 | Library in PostgreSQL (likes, playlists, follows, history) | ✅ | survives `kill -9` + restart; tested against real Postgres |
 | Auth: scrypt passwords, server-side sessions, guest upgrade | ✅ | hashing, token-hash storage, expiry, CSRF tests |
 | Listening rooms: sync, queue, chat, reactions, host migration | ✅ | WebSocket acceptance tests incl. host-only enforcement |
+| Artist pages, built from the real channel data behind search | ✅ | route round-trip + provider-stub acceptance tests |
 | Web Features page: all 24 original features preserved | ✅ | UI test asserts every item renders |
 | PWA install, offline shell, safe-area, back-to-close player | ✅ | manifest + SW asserted by build tests |
 | Recommendations | ✅ rule-based, explainable | each item carries a reason + signals; cold-start flagged |
 | Lyrics | ⛔ not configured | endpoint returns 204 and the UI explains why |
 | Background audio / downloads / ad removal | ⛔ not possible | documented as provider limits, never faked |
+
+---
+
+## The glass is a renderer, not a filter
+
+Earlier versions used `backdrop-filter: blur()` — which is frosted plastic, not
+glass. It cannot move a pixel sideways, so nothing behind it can ever bend.
+
+`src/glass/` replaces it with a physical model (GLSL ES 3.0):
+
+| Property | How |
+|---|---|
+| Thickness | signed-distance rounded rect → concave fillet → a real wall profile |
+| Refraction | shell normals from the SDF gradient, Snell's law at n ≈ 1.5 |
+| Dispersion | the refracted ray integrated three times at slightly different IORs |
+| Fresnel | view-dependent rim term: bright edge, clear centre |
+| Specular | travel-windowed key-light highlight, plus a soft area sheen |
+| What it bends | the live aurora **and the current album artwork**, as a texture |
+
+One WebGL2 context draws every plate twice per frame: the refracted backdrop
+*under* the DOM (so text stays crisp) and the glass body over it. Six materials
+share that model — `nav`, `player`, `controls`, `search`, `menu`, `dialog` — and
+differ only in thickness, IOR, absorption and specular gain.
+
+**Glass is for controls and navigation only.** Track lists, headings, artwork
+and editorial copy sit on the live background, never inside a pane.
+
+- No WebGL2 → the CSS fallback takes over: a restrained tint with a lit rim,
+  not a 34 px blur.
+- Data Saver / ≤2 GB RAM → low quality from the first frame; an fps watchdog
+  steps down once.
+- Reduced motion → the shader clock freezes; the material stays.
+- Above 24 plates → extra surfaces fall back to CSS rather than dropping frames.
+- GLSL comments are stripped at build time (`scripts/strip-shaders.mjs`), which
+  is what keeps the app under its 40 kB gzipped budget.
+
+Because no GPU exists in CI, the optics are verified **numerically**: the
+fragment maths is reimplemented in `tests/unit/helpers/optics.ts` and asserted —
+displacement at the rim, zero warping at the centre, chromatic separation,
+Fresnel falloff, no NaN, and pills surviving their radius clamp. That suite
+found two real bugs: an inverted wall profile (highlight on the outermost pixel)
+and an unclamped radius that made every pill-shaped control invisible.
 
 ---
 

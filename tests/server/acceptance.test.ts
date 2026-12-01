@@ -254,6 +254,27 @@ describe('Acceptance 4 — search', () => {
     expect(suggestions.body.suggestions).toContain('bonobo');
   });
 
+  it('builds an artist page from the same real provider data as search', async () => {
+    const session = await guest('Artist');
+    const res = await call(session, `/api/artists/UC_channel_0?name=Channel%200`);
+    expect(res.status).toBe(200);
+    // The hero is derived, not invented: it is this artist's real cover.
+    expect(res.body.artist.name).toBe('Channel 0');
+    expect(res.body.artist.thumbnail).toMatch(/^https:\/\//);
+    expect(res.body.tracks.length).toBeGreaterThan(0);
+    for (const track of res.body.tracks) {
+      expect(track.providerId).toBe('youtube');
+      expect(track.embeddable).toBe(true);
+      expect(track.providerTrackId).toBeTruthy();
+    }
+  });
+
+  it('rejects an artist request with no id instead of returning an empty page', async () => {
+    const session = await guest('ArtistEmpty');
+    const res = await call(session, '/api/artists/');
+    expect(res.status).toBe(404);
+  });
+
   it('resolves a pasted link without using the search quota', async () => {
     const session = await guest('Resolver');
     const res = await call(session, `/api/resolve?id=${encodeURIComponent('https://youtu.be/kJQP7kiw5Fk')}`);

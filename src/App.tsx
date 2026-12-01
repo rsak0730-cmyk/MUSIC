@@ -21,6 +21,7 @@ import { HomeView } from '@/views/HomeView';
 import { ExploreView } from '@/views/ExploreView';
 import { LibraryView, PlaylistDetail, type LibraryTab } from '@/views/LibraryView';
 import { RoomsView } from '@/views/RoomsView';
+import { ArtistView } from '@/views/ArtistView';
 import { SettingsView } from '@/views/SettingsView';
 import { FeaturesView } from '@/views/FeaturesView';
 import { PlayerView, MiniPlayer } from '@/views/PlayerView';
@@ -264,6 +265,23 @@ function Shell(): React.JSX.Element {
     [router, settings.motion],
   );
 
+  /**
+   * Opens an artist page.
+   *
+   * YouTube exposes no channel id in the search payload, only the display name,
+   * so the name is both the identity and the search term. Encoding it in the
+   * path keeps the URL shareable and lets the back button work.
+   */
+  const openArtist = useCallback(
+    (name: string) => {
+      const label = name.trim();
+      if (!label) return;
+      router.navigate({ name: 'artist', param: label, label });
+      window.scrollTo({ top: 0, behavior: settings.motion === 'reduced' ? 'auto' : 'smooth' });
+    },
+    [router, settings.motion],
+  );
+
   const openPlayer = useCallback(() => {
     if (!track) return;
     setPlayerOpen(true);
@@ -425,6 +443,7 @@ function Shell(): React.JSX.Element {
               likedIds={likedIds}
               onPlay={playTracks}
               onLike={(t) => void toggleLike(t)}
+              onArtist={openArtist}
               onAddToPlaylist={(t) => {
                 if (!user) {
                   setAuthMode('signin');
@@ -480,6 +499,20 @@ function Shell(): React.JSX.Element {
               onPlay={playTracks}
               likedIds={likedIds}
               onLike={(t) => void toggleLike(t)}
+            />
+          )}
+
+          {router.route.name === 'artist' && router.route.param && (
+            <ArtistView
+              providerId={router.route.param}
+              name={router.route.label ?? router.route.param}
+              currentTrackId={track?.providerTrackId ?? null}
+              isPlaying={player.state.status === 'playing'}
+              onBack={() => navigate('explore')}
+              onPlay={playTracks}
+              likedIds={likedIds}
+              onLike={(t) => void toggleLike(t)}
+              onArtist={(name) => openArtist(name)}
             />
           )}
 

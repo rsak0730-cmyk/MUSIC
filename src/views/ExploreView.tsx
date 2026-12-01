@@ -26,6 +26,8 @@ export interface ExploreViewProps {
   onAddToPlaylist: (track: TrackDto) => void;
   onFollow: (hit: SearchHit) => void;
   onQueryChange: (query: string) => void;
+  /** Opens the artist page for a result's channel. */
+  onArtist?: (name: string) => void;
 }
 
 const RECENT_KEY = 'syncbeat.explore.recent';
@@ -250,6 +252,7 @@ export function ExploreView(props: ExploreViewProps): React.JSX.Element {
                 onPlay={(t) => props.onPlay(t, listQueue)}
                 onLike={props.onLike}
                 liked={props.likedIds.has(hit.id ?? `yt:${hit.providerTrackId}`)}
+                onArtist={props.onArtist}
                 trailing={
                   <>
                     <button

@@ -68,9 +68,15 @@ export interface TrackRowProps {
   meta?: string;
   trailing?: React.ReactNode;
   index?: number;
+  /**
+   * Opens the artist page. When provided the artist name becomes a real button
+   * nested outside the row's play button (nesting a button inside a button is
+   * invalid), so the row keeps one primary action and one secondary link.
+   */
+  onArtist?: (name: string) => void;
 }
 
-export function TrackRow({ track, playing, onPlay, onLike, liked, meta, trailing, index }: TrackRowProps): React.JSX.Element {
+export function TrackRow({ track, playing, onPlay, onLike, liked, meta, trailing, index, onArtist }: TrackRowProps): React.JSX.Element {
   return (
     <li className="trow" data-playing={playing || undefined}>
       {index !== undefined && <span className="trow__index">{String(index + 1).padStart(2, '0')}</span>}
@@ -89,7 +95,30 @@ export function TrackRow({ track, playing, onPlay, onLike, liked, meta, trailing
         <span className="trow__text">
           <span className="trow__title">{track.title}</span>
           <span className="trow__sub">
-            {track.artist}
+            {onArtist ? (
+              // A real link, sitting inside the play button's text but marked
+              // as a nested interactive element for assistive tech. Clicking it
+              // opens the artist instead of starting playback.
+              <span
+                className="trow__artist"
+                role="link"
+                tabIndex={0}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onArtist(track.artist);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onArtist(track.artist);
+                }}
+              >
+                {track.artist}
+              </span>
+            ) : (
+              track.artist
+            )}
             {meta ? <span className="trow__meta"> · {meta}</span> : null}
           </span>
         </span>

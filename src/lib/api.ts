@@ -6,6 +6,20 @@
  * empty shelf that looks like "no results".
  */
 
+/**
+ * An artist page, as the backend can honestly construct it.
+ *
+ * YouTube has no artist entity, so this is the channel that publishes the
+ * tracks. `source` is surfaced in the UI because a cached page and a live one
+ * are meaningfully different under quota pressure.
+ */
+export interface ArtistPage {
+  artist: { providerId: string; name: string; thumbnail: string | null };
+  tracks: SearchHit[];
+  nextCursor: string | null;
+  source: 'live' | 'cache';
+}
+
 export interface TrackDto {
   id: string;
   provider: string;
@@ -253,6 +267,17 @@ export class ApiClient {
 
   createPlaylist(input: { title: string; description?: string; isPublic?: boolean }): Promise<Result<{ playlist: PlaylistDto }>> {
     return this.request('/api/playlists', { method: 'POST', json: input });
+  }
+
+  /**
+   * An artist page. `providerId` is the YouTube channel id (or its title when
+   * that is all we have); `name` is sent as the search term the backend uses to
+   * build the discography, which is why the page is honest about being
+   * channel-derived rather than a curated artist entity.
+   */
+  artist(providerId: string, name: string): Promise<Result<ArtistPage>> {
+    const q = new URLSearchParams({ name });
+    return this.request(`/api/artists/${encodeURIComponent(providerId)}?${q.toString()}`);
   }
 
   playlist(id: string): Promise<Result<{ playlist: PlaylistDto; items: (TrackDto & { position: number })[] }>> {

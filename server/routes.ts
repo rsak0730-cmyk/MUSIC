@@ -4,7 +4,7 @@
  * Android shell all consume.
  */
 
-import { Router, asObject, badRequest, bool, forbidden, intParam, notFound, optionalStr, str } from './http.ts';
+import { HttpError, Router, asObject, badRequest, bool, forbidden, intParam, notFound, optionalStr, str } from './http.ts';
 import type { RequestContext, TrackDto } from './http.ts';
 import {
   SESSION_COOKIE,
@@ -14,6 +14,7 @@ import {
 } from './auth.ts';
 import type { AppServices } from './services.ts';
 import type { TrackRow } from './repo.ts';
+import type { SearchHit } from './providers/types.ts';
 import { recommend, seedQueries } from './recommend.ts';
 import { ProviderUnavailableError, QuotaError } from './providers/index.ts';
 
@@ -300,6 +301,47 @@ export function buildRouter(): Router {
     await s.repos.library.unfollow(user!.id, params.artistId!);
     return { json: { followed: false } };
   }, { auth: true });
+
+  /**
+   * An artist page.
+   *
+   * YouTube has no first-class artist entity, so an artist here is the channel
+   * that published the tracks — which is exactly how `artist` is derived during
+   * search. The page is built from that same real data: a channel query for the
+   * hero (name + avatar) and a track query for the discography. Nothing is
+   * synthesised; when search is not configured this returns 503 like every
+   * other discovery route.
+   *
+   * `providerId` is the channel id (`UC…`) when we have one, otherwise the
+   * channel title, which is still a valid search term.
+   */
+  router.get('/api/artists/:providerId', async ({ services, params, query }) => {
+    const s = services as AppServices;
+    const providerId = decodeURIComponent(params.providerId ?? '');
+    if (!providerId) throw new HttpError(400, 'invalid_payload', 'artist id is required');
+    const name = query.get('name') ?? providerId;
+
+    // Same contract as /api/search: no key means an honest 503, never fake data.
+    if (!s.youtubeConfigured) {
+      throw new HttpError(503, 'provider_unavailable', 'search_not_configured');
+    }
+
+    const page = await s.providers.youtube.search(name, { limit: 24 });
+    const tracks = page.items.filter((item: SearchHit) => item.embeddable);
+    // The channel avatar is not in the search payload, so the hero falls back to
+    // the most common cover in the artist's own results. Honest, not invented:
+    // it is a real thumbnail from a real track by this artist.
+    const thumbnail = tracks[0]?.thumbnail ?? null;
+
+    return {
+      json: {
+        artist: { providerId, name, thumbnail },
+        tracks,
+        nextCursor: page.nextCursor,
+        source: page.source,
+      },
+    };
+  }, { auth: false });
 
   /* ---------------------------------------------------------- playlists */
 

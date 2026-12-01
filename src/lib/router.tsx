@@ -9,12 +9,23 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-export type RouteName = 'home' | 'explore' | 'library' | 'rooms' | 'features' | 'settings' | 'playlist' | 'room';
+export type RouteName =
+  | 'home'
+  | 'explore'
+  | 'library'
+  | 'rooms'
+  | 'features'
+  | 'settings'
+  | 'playlist'
+  | 'room'
+  | 'artist';
 
 export interface Route {
   name: RouteName;
-  /** e.g. playlist id or room code. */
+  /** e.g. playlist id, room code, or artist provider id. */
   param?: string;
+  /** Artist pages also need the channel name as a search term. */
+  label?: string;
   query?: string;
 }
 
@@ -23,10 +34,17 @@ const SECTIONS: RouteName[] = ['home', 'explore', 'library', 'rooms', 'features'
 export function parsePath(pathname: string, search = ''): Route {
   const parts = pathname.split('/').filter(Boolean);
   const head = (parts[0] ?? 'home') as RouteName;
-  const query = new URLSearchParams(search).get('q') ?? undefined;
+  const params = new URLSearchParams(search);
+  const query = params.get('q') ?? undefined;
 
   if (head === 'playlist' && parts[1]) return { name: 'playlist', param: decodeURIComponent(parts[1]) };
   if (head === 'room' && parts[1]) return { name: 'room', param: parts[1].toUpperCase() };
+  if (head === 'artist' && parts[1]) {
+    // `?name=` carries the channel title used as the search term; it is separate
+    // from `?q=` so an artist page does not read as a search route.
+    const label = params.get('name') ?? undefined;
+    return { name: 'artist', param: decodeURIComponent(parts[1]), label };
+  }
   if (SECTIONS.includes(head)) {
     return query && head === 'explore' ? { name: head, query } : { name: head };
   }
@@ -36,6 +54,10 @@ export function parsePath(pathname: string, search = ''): Route {
 export function pathFor(route: Route): string {
   if (route.name === 'playlist' && route.param) return `/playlist/${encodeURIComponent(route.param)}`;
   if (route.name === 'room' && route.param) return `/room/${route.param}`;
+  if (route.name === 'artist' && route.param) {
+    const base = `/artist/${encodeURIComponent(route.param)}`;
+    return route.label ? `${base}?name=${encodeURIComponent(route.label)}` : base;
+  }
   if (route.name === 'home') return '/';
   return `/${route.name}`;
 }
