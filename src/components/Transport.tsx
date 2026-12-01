@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SyncFrame } from '@shared/protocol';
+import { GlassSurface } from '@/glass/GlassSurface';
 import { Icon } from './Icon';
 import { Slider } from './primitives';
 import type { SyncTelemetry } from '@/hooks/useAudioSync';
@@ -92,7 +93,8 @@ export function Transport({
       : 'Idle';
 
   return (
-    <section className="glass transport" data-tier="dock" data-refract="true" aria-label="Playback controls">
+    <GlassSurface material="controls" layer={40}>
+    <section className="glass transport" data-material="controls" aria-label="Playback controls">
       <div>
         <Slider
           value={position}
@@ -149,5 +151,6 @@ export function Transport({
         </span>
       </div>
     </section>
+    </GlassSurface>
   );
 }

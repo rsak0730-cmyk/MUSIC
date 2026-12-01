@@ -12,7 +12,7 @@ interface QueuePanelProps {
 
 export function QueuePanel({ queue, currentId, isHost, onPlayNow, onRemove, onSearch }: QueuePanelProps): React.JSX.Element {
   return (
-    <section className="glass queue" data-tier="panel" aria-labelledby="queue-title">
+    <section className="queue" aria-labelledby="queue-title">
       <div className="panel-head">
         <h2 id="queue-title">
           <Icon name="queue" size={16} />

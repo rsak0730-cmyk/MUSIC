@@ -29,11 +29,7 @@ export function useSpecularTracking(enabled: boolean): void {
       frame = 0;
       const rect = art.getBoundingClientRect();
       if (rect.width === 0) return;
-      const cx = (rect.left + rect.width / 2) / window.innerWidth;
-      const cy = (rect.top + rect.height / 2) / window.innerHeight;
       setFocus(Math.min(1, Math.max(0, rect.width / Math.max(window.innerWidth * 0.45, 1))));
-      void cx;
-      void cy;
     };
 
     const onScroll = (): void => {
@@ -62,19 +58,31 @@ export function useSpecularTracking(enabled: boolean): void {
 export function useMaterialSettings(settings: {
   glass: Settings['glass'];
   palette: Settings['palette'];
+  /**
+   * Motion is expressed as a `data-motion` attribute that both the CSS and the
+   * renderer read, so it is accepted here and applied by the caller. Kept in
+   * the signature because every caller passes it and dropping it would make
+   * the omission silent.
+   */
   motion?: Settings['motion'];
   accent?: string | null;
   accentRgb?: Accent['rgb'] | null;
 }): void {
   const { glass, palette, motion, accent, accentRgb } = settings;
-  void motion;
-  const { setQuality, setAccent, active } = useGlass();
+  const { setQuality, setAccent, setReducedMotion, active } = useGlass();
 
   useEffect(() => {
     const root = document.documentElement;
     if (glass === 'full') root.removeAttribute('data-glass');
     else root.setAttribute('data-glass', glass);
   }, [glass]);
+
+  // The in-app motion setting freezes the shader clock, matching the CSS rule
+  // driven by `data-motion` so the two never disagree.
+  useEffect(() => {
+    if (!active) return;
+    setReducedMotion(motion === 'reduced');
+  }, [motion, active, setReducedMotion]);
 
   // Glass level maps onto renderer effort, not onto a blur strength.
   useEffect(() => {

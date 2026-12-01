@@ -57,7 +57,7 @@ export function Home({ name, onName, onCreate, onJoin, recentRooms, connection, 
         </div>
       </section>
 
-      <form className="glass ticket" data-tier="panel" data-refract="true" onSubmit={(e) => e.preventDefault()}>
+      <form className="ticket" data-tier="panel" data-refract="true" onSubmit={(e) => e.preventDefault()}>
         <Field
           label="Your name"
           placeholder="e.g. Ada"

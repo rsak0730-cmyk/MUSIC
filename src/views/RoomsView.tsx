@@ -7,6 +7,8 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { GlassSurface } from '@/glass/GlassSurface';
+import { useGlassSurface } from '@/glass/GlassProvider';
 import { Icon } from '@/components/Icon';
 import { Artwork } from '@/components/Track';
 import { GlassButton, Field } from '@/components/primitives';
@@ -32,6 +34,8 @@ export interface RoomsViewProps {
 export function RoomsView(props: RoomsViewProps): React.JSX.Element {
   const { room, user } = props;
   const [code, setCode] = useState('');
+  // The room-code field is a control, so it is a real glass plate.
+  const codeField = useGlassSurface('search', 15);
   const [name, setName] = useState(props.settings.name || user?.displayName || '');
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState('');
@@ -166,7 +170,7 @@ export function RoomsView(props: RoomsViewProps): React.JSX.Element {
         </header>
 
         <div className="roomgrid">
-          <section className="panel glass" data-tier="panel" aria-labelledby="create-title">
+          <section className="panel" aria-labelledby="create-title">
             <header className="panel__head">
               <h2 id="create-title">
                 <Icon name="radio" size={17} /> Host a room
@@ -191,7 +195,7 @@ export function RoomsView(props: RoomsViewProps): React.JSX.Element {
             </GlassButton>
           </section>
 
-          <section className="panel glass" data-tier="panel" aria-labelledby="join-title">
+          <section className="panel" aria-labelledby="join-title">
             <header className="panel__head">
               <h2 id="join-title">
                 <Icon name="link" size={17} /> Join a room
@@ -208,7 +212,10 @@ export function RoomsView(props: RoomsViewProps): React.JSX.Element {
               }}
             >
               <input
+                // A text field is a control, so it is a real glass plate.
                 className="codeinput glass"
+                data-material="search"
+                ref={codeField}
                 value={code}
                 onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8))}
                 placeholder="ABC123"
@@ -263,7 +270,7 @@ export function RoomsView(props: RoomsViewProps): React.JSX.Element {
 
   return (
     <div className="view rooms rooms--active">
-      <header className="roomhead glass" data-tier="panel">
+      <header className="roomhead">
         <div>
           <p className="eyebrow">{isHost ? 'You are hosting' : 'You are in a room'}</p>
           <h1 className="roomhead__code">{snapshot!.code}</h1>
@@ -281,7 +288,8 @@ export function RoomsView(props: RoomsViewProps): React.JSX.Element {
         </div>
       </header>
 
-      <section className="nowbar glass" data-tier="dock">
+      <GlassSurface material="player" layer={30}>
+      <section className="nowbar glass" data-material="player">
         <button type="button" className="nowbar__main" onClick={props.onOpenPlayer} disabled={!nowPlaying}>
           <Artwork src={nowPlaying?.item.thumbnail} size={56} radius={12} />
           <span className="nowbar__text">
@@ -322,6 +330,7 @@ export function RoomsView(props: RoomsViewProps): React.JSX.Element {
           <Icon name="chevronRight" size={20} />
         </button>
       </section>
+      </GlassSurface>
 
       {!isHost && (
         <Notice tone="info">The host controls playback. You can queue tracks and react.</Notice>

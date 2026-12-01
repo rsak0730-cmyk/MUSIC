@@ -39,6 +39,8 @@ interface GlassContextValue {
   setAccent: (accent: AccentColors | null) => void;
   setFocus: (focus: number) => void;
   setArtwork: (source: TexImageSource | null, rect?: { x: number; y: number; w: number; h: number }) => void;
+  /** Runtime override, e.g. the in-app "reduced" motion setting. */
+  setReducedMotion: (reduced: boolean) => void;
   reducedMotion: boolean;
 }
 
@@ -51,6 +53,7 @@ const GlassContext = createContext<GlassContextValue>({
   setAccent: () => {},
   setFocus: () => {},
   setArtwork: () => {},
+  setReducedMotion: () => {},
   reducedMotion: false,
 });
 
@@ -153,13 +156,17 @@ export function GlassProvider({
     [],
   );
 
+  const setReducedMotion = useCallback((next: boolean) => {
+    engineRef.current?.setReducedMotion(next);
+  }, []);
+
   useEffect(() => {
     engineRef.current?.setReducedMotion(reducedMotion);
   }, [reducedMotion]);
 
   const value = useMemo<GlassContextValue>(
-    () => ({ register, quality, setQuality, active, fps, setAccent, setFocus, setArtwork, reducedMotion }),
-    [register, quality, setQuality, active, fps, setAccent, setFocus, setArtwork, reducedMotion],
+    () => ({ register, quality, setQuality, active, fps, setAccent, setFocus, setArtwork, setReducedMotion, reducedMotion }),
+    [register, quality, setQuality, active, fps, setAccent, setFocus, setArtwork, setReducedMotion, reducedMotion],
   );
 
   return (

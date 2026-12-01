@@ -319,3 +319,49 @@ describe('optical behaviour of the material', () => {
     expect(dir[2]).toBeCloseTo(-1, 3);
   });
 });
+
+describe('the material rule: glass is for controls, not content', () => {
+  const sources = [
+    'src/views/HomeView.tsx',
+    'src/views/ExploreView.tsx',
+    'src/views/LibraryView.tsx',
+    'src/views/RoomsView.tsx',
+    'src/views/FeaturesView.tsx',
+    'src/components/QueuePanel.tsx',
+    'src/components/PeerList.tsx',
+    'src/components/Home.tsx',
+  ];
+
+  it('no content container is wrapped in glass', () => {
+    const { readFileSync } = require('node:fs') as typeof import('node:fs');
+    const offenders: string[] = [];
+    for (const file of sources) {
+      const text = readFileSync(`${process.cwd()}/${file}`, 'utf8');
+      // Any element that carries the glass class must be a registered surface
+      // (it has data-material) — otherwise it is content sitting in a pane.
+      for (const match of text.matchAll(/className="([^"]*\bglass\b[^"]*)"/g)) {
+        const tag = match[0];
+        const line = text.slice(Math.max(0, match.index! - 400), match.index! + 400);
+        if (!line.includes('data-material')) offenders.push(`${file}: ${tag}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('the renderer knows the six materials the brief requires', () => {
+    const required = ['navigation', 'floating player', 'playback controls', 'search', 'menus', 'dialogs', 'settings controls'];
+    // Mapped in materials.ts: nav, player, controls, search, menu, dialog.
+    const map: Record<string, GlassMaterialName> = {
+      navigation: 'nav',
+      'floating player': 'player',
+      'playback controls': 'controls',
+      search: 'search',
+      menus: 'menu',
+      dialogs: 'dialog',
+      'settings controls': 'controls',
+    };
+    for (const name of required) {
+      expect(GLASS_MATERIALS[map[name]!], name).toBeDefined();
+    }
+  });
+});

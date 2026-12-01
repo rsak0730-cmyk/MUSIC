@@ -312,7 +312,6 @@ export class GlassEngine {
     this.paintBackdrop(seconds, this.backdropTex);
     this.paintScene(seconds);
 
-    const canvasRect = this.canvas.getBoundingClientRect();
     let visible = this.plates.filter((p) => p.visible);
     // Cheap visibility refresh: rects change on scroll and navigation.
     for (const plate of visible) this.measure(plate);
@@ -336,7 +335,6 @@ export class GlassEngine {
     gl.uniform1i(gl.getUniformLocation(this.progGlass, 'uMode'), 2);
     for (const plate of visible) this.drawPlate(this.progGlass, plate, 2);
 
-    void canvasRect;
   }
 
   private drawPlate(program: WebGLProgram, plate: PlateHandle, mode: number): void {

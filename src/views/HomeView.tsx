@@ -286,7 +286,7 @@ export function HomeView(props: HomeViewProps): React.JSX.Element {
       )}
 
       {/* Rooms promo ------------------------------------------------------- */}
-      <section className="promo glass" data-tier="panel">
+      <section className="promo">
         <div className="promo__art" aria-hidden="true">
           <span className="promo__ring" />
           <span className="promo__ring promo__ring--2" />

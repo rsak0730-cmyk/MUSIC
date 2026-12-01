@@ -19,7 +19,7 @@ const initials = (name: string): string =>
 
 export function PeerList({ peers, hostId, youId, onCopyInvite }: PeerListProps): React.JSX.Element {
   return (
-    <section className="glass peers" data-tier="panel" aria-labelledby="peers-title">
+    <section className="peers" data-tier="panel" aria-labelledby="peers-title">
       <div className="panel-head" style={{ marginBottom: 'var(--s-3)' }}>
         <h2 id="peers-title">
           <Icon name="people" size={16} />

@@ -240,7 +240,7 @@ export function LibraryView(props: LibraryViewProps): React.JSX.Element {
 
           {creating && (
             <form
-              className="inlineform glass"
+              className="inlineform"
               onSubmit={(e) => {
                 e.preventDefault();
                 void createPlaylist();

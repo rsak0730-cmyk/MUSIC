@@ -274,3 +274,50 @@
   backdrop-filter: none;
   background: oklch(0.12 0.02 270 / 0.9);
 }
+
+/* ============================================================================
+   Content surfaces — the other half of the material rule
+   ============================================================================
+   These containers used to be glass. They hold lists, forms and editorial copy,
+   which the design direction keeps OUT of glass: content stays dominant and the
+   material is reserved for controls and navigation.
+
+   The replacement is not "no surface" — that would look unfinished and hurt
+   contrast over bright artwork. It is a solid, slightly raised card that sits on
+   the aurora: readable, quiet, and clearly a different class of object from the
+   refractive controls above it.
+*/
+.panel,
+.promo,
+.queue,
+.peers,
+.ticket,
+.inlineform,
+.roomhead {
+  background:
+    linear-gradient(180deg, oklch(0.19 0.022 270 / 0.72), oklch(0.14 0.02 270 / 0.82));
+  border: 1px solid oklch(1 0 0 / 0.07);
+  border-radius: var(--r-lg);
+  box-shadow: 0 20px 44px -28px oklch(0 0 0 / 0.9);
+}
+
+/* The promo banner is editorial, not a control: it keeps its own art and gets a
+   warmer edge so it reads as content rather than chrome. */
+.promo {
+  background:
+    radial-gradient(120% 140% at 0% 0%, oklch(0.26 0.06 285 / 0.7), oklch(0.15 0.02 270 / 0.9));
+}
+
+/* Queue and peer lists are dense; a flatter surface keeps rows legible. */
+.queue,
+.peers {
+  background: oklch(0.15 0.018 270 / 0.86);
+}
+
+/* The room head is a page header, not a card. */
+.roomhead {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
