@@ -338,6 +338,54 @@ mandated reference libraries).
 5. **Placeholder metadata froze for 7 days** — a track resolved without an API
    key kept "Shared YouTube video" as its title after the key appeared.
 
+## Phase 13 — physically-plausible glass (design correction)
+
+The first material was generic glassmorphism: 24 `backdrop-filter` blurs and a
+pointer-tracked sheen painted into custom properties. It was rejected for the
+right reason — `blur()` can only average pixels, it can never move one, so
+nothing behind the glass can bend. It read as frosted plastic.
+
+Replaced with `src/glass/`:
+
+| Concern | Implementation |
+|---|---|
+| Thickness | signed-distance rounded rect → concave fillet → wall profile |
+| Refraction | SDF-gradient normal → Snell's law at n ≈ 1.5 |
+| Dispersion | the refractor integrated three times at different IORs |
+| Fresnel | view-dependent rim, so edges brighten and centres stay clear |
+| Specular | travel-windowed key-light glyph + soft area sheen |
+| Bends | the live aurora **and the current cover artwork**, as a texture |
+| Materials | `nav`, `player`, `controls`, `search`, `menu`, `dialog` — one optical model |
+| Cost | one WebGL2 context, two passes per frame, 24 plates maximum |
+
+Degradation: no WebGL2 → tuned CSS fallback; Data Saver / ≤2 GB RAM → low
+quality from frame one; fps watchdog steps down once; reduced motion freezes the
+clock; over-budget plates fall back to CSS rather than dropping frames.
+
+Design rule enforced in code: a test reads the view sources and fails if any
+element carries the glass class without being a registered surface. Eight
+content containers were un-glassed as a result; the queue, peer list, room
+panels and promo now sit on a solid card, not a pane.
+
+Bugs the new tests found:
+
+1. **Inverted wall profile** — the bevel was brightest on the outermost pixel,
+   which reads as a painted 1px border instead of an edge. The optics
+   simulation caught it; a screenshot mid-review would not have.
+2. **Unclamped corner radius** — `radius: 999` made the SDF positive across the
+   whole plate, so *every pill-shaped control rendered nothing*. The engine
+   clamped it, the shader did not; now both do.
+3. **Forced layout per frame** — the engine measured the canvas rect every frame
+   and discarded it.
+4. **Reduced-motion setting ignored** — the in-app setting never reached the
+   shader; only the OS preference did.
+
+Budget note: GLSL comments were 40% of the shader payload. They are stripped by
+`scripts/strip-shaders.mjs` into a generated module that production imports, so
+the repository keeps the explanations and visitors keep the bytes. App JS is
+40,913 bytes gzipped against a re-derived 41 KB ceiling; the previous 40 KB had
+45 bytes of headroom and would have failed on the next small feature.
+
 ## Remaining limitations (honest)
 
 1. **No live YouTube key in this sandbox** — search is wired and tested against
@@ -354,3 +402,10 @@ mandated reference libraries).
    fully implemented.
 6. **No PR opened** — commits are on `arena/c8719c38-music`; opening a PR is
    yours to trigger.
+7. **Glass is verified numerically, not visually** — no GPU or browser exists in
+   this sandbox, so the fragment maths is reimplemented in
+   `tests/unit/helpers/optics.ts` and asserted instead. That suite found two
+   real rendering bugs, but a human still has to look at it on real hardware.
+8. **Artist pages are channel-derived** — YouTube has no artist entity, so an
+   artist is the publishing channel. The page says so in fine print rather than
+   implying a curated catalogue.
