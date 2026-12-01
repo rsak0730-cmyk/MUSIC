@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Matches --stage-0 in src/styles/tokens.css, so the native window and the
-         WebGL backdrop are the same black-violet rather than two near-blacks. -->
+    <!-- Matches the stage colour token in src/styles/tokens.css, so the native
+         window and the WebGL backdrop are the same black-violet. -->
+    <!-- Note: XML forbids a double hyphen inside a comment; resource merging
+         fails with a terse "string is not permitted within comments" if one
+         slips in, which is why scripts/check-android-res.mjs exists. -->
     <color name="syncbeatBackground">#07080F</color>
     <color name="colorPrimary">#7C6CF6</color>
     <color name="colorPrimaryDark">#07080F</color>

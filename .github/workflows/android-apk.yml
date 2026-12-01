@@ -59,6 +59,9 @@ jobs:
       - name: Generate Android icons and splash
         run: node scripts/build-android-assets.mjs
 
+      - name: Validate Android resources
+        run: node scripts/check-android-res.mjs
+
       - name: Stamp version from package.json
         run: node scripts/stamp-android-version.mjs
 
