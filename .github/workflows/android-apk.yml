@@ -101,7 +101,7 @@ jobs:
               echo "# Gradle failure (assembleDebug)"
               echo
               echo '```'
-              tail -120 /tmp/gradle-debug.log
+              grep -vE '^\s+at (org|com|java|jdk|kotlin|dalvik)\.' /tmp/gradle-debug.log | head -120
               echo '```'
             } > ../android-artifacts/BUILD-FAILURE.md
             tail -60 /tmp/gradle-debug.log
