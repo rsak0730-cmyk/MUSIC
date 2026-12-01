@@ -59,6 +59,20 @@ export function RoomsView(props: RoomsViewProps): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.pendingRoom, room.connection, inRoom, name]);
 
+  // PWA shortcut "/rooms?action=host": create a room as soon as the socket is up.
+  const hostShortcutRef = useRef(false);
+  useEffect(() => {
+    if (hostShortcutRef.current || inRoom || room.connection !== 'open') return;
+    if (typeof window === 'undefined') return;
+    if (new URLSearchParams(window.location.search).get('action') !== 'host') return;
+    hostShortcutRef.current = true;
+    room.send({ type: 'CREATE_ROOM', name: name || 'Host' });
+    const url = new URL(window.location.href);
+    url.searchParams.delete('action');
+    window.history.replaceState({}, '', url.pathname + (url.search || ''));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room.connection, inRoom, name]);
+
   useEffect(() => {
     if (snapshot?.code) props.onRememberRoom(snapshot.code);
     // eslint-disable-next-line react-hooks/exhaustive-deps
