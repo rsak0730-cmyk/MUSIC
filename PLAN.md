@@ -297,3 +297,60 @@ Answers at the end of this turn unblock Phase 0; the plan above is what I will e
 5. ~~`motion` unused~~ — verified with a grep and a bundle scan, then removed from
    `package.json`; springs are CSS (`--ease-spring`), so the dependency tree now
    matches what actually ships.
+
+---
+
+# SyncBeat 3.0 — "complete music application transformation"
+
+Plan for this phase is `docs/ARCHITECTURE.md` (written before any code, as the
+brief requires: inventory → architecture report → proposed architecture →
+migration plan → new-feature list, plus the licence review of the seven
+mandated reference libraries).
+
+## Execution log (3.0)
+
+| Phase | Status | Evidence |
+|---|---|---|
+| 1–2 Inventory & architecture | ✅ | `docs/ARCHITECTURE.md` — all 23 original `index.html` features catalogued with what replaced them; nothing dropped. |
+| 3 Reference libraries | ✅ | Licences checked via the GitHub API: react-bits is MIT **+ Commons Clause** (patterns reimplemented, files not vendored), Magic UI/shadcn/Motion/React Spring/R3F = MIT. Verdicts and why in `docs/ARCHITECTURE.md` §6. |
+| 4 Design system | ✅ | Existing oklch tokens + 4-layer glass reused; `src/styles/app.css` adds stage, shell, nav, shelves, player, sheets, states from those tokens. Full/Lite/Off, reduced-motion, reduced-transparency. |
+| 5 Home | ✅ | Recommendation shelf with per-item reasons, continue listening, liked, categories, recently played, rooms promo. |
+| 6 Explore | ✅ | Server-proxied search, cursor pagination, suggestions from real search terms, recent searches, link/id resolution, follow + add-to-playlist. |
+| 7 Library | ✅ | Liked (filterable), playlist CRUD + detail with reorder, followed artists, full history. Optimistic likes reconciled against the API. |
+| 8 Rooms | ✅ | Reuses the proven sync engine; create/join/invite/queue/chat/reactions; host-authorised transport; deep links and the PWA host shortcut. |
+| 9 Full player | ✅ | Persistent store, mini→full layout morph, queue, lyrics panel that states unavailability, MediaSession, provider errors with a real YouTube link, artwork accents, shuffle/repeat/seek. |
+| 10 Web Features page | ✅ | 24 inventoried features with the original behaviour quoted, filterable, plus live controls and an honest limits list. In the main nav. No iframe. |
+| 11 Backend | ✅ | PostgreSQL schema (15 tables), migrations, pg/PGlite split, scrypt auth + server-side sessions, library/playlist/preferences/history APIs, provider registry, quota-aware search cache, explainable recommendations, rate limits, CSRF guard, origin checks. |
+| 12 Android / PWA | ✅ | Installable manifest with 3 shortcuts, offline shell, safe-area, back-to-close player, 44px targets, MediaSession, network/error states, Lite mode. |
+| Tests | ✅ | **173 tests / 8 files**, including 26 end-to-end acceptance tests over real HTTP + real PostgreSQL + real WebSockets covering brief items 1–10. |
+| Docs | ✅ | `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docs/TESTING.md`, `docs/DESIGN-SYSTEM.md`, `SECURITY.md`. |
+
+## Bugs found by the tests (and fixed)
+
+1. **Rate limiter bucketed per route** — normal browsing returned 429. Now one
+   per-client bucket per minute, honouring `X-Forwarded-For`.
+2. **CSRF check compared the bound port** — every write behind the Vite proxy
+   was 403. Now compares Origin host to the request `Host` header.
+3. **Chat was truncated before validation** — over-long messages were silently
+   shortened and accepted. Now rejected with `invalid_payload`.
+4. **Unbounded shuffle retry loop** — a pathological RNG could freeze the main
+   thread. Now bounded with a deterministic fallback.
+5. **Placeholder metadata froze for 7 days** — a track resolved without an API
+   key kept "Shared YouTube video" as its title after the key appeared.
+
+## Remaining limitations (honest)
+
+1. **No live YouTube key in this sandbox** — search is wired and tested against
+   a stub at the HTTP boundary; real search activates when `YOUTUBE_API_KEY` is
+   set. The UI says so rather than showing fake results.
+2. **Browser E2E still cannot run here** — Chromium is unobtainable in this
+   sandbox (CDN blocked, missing system libs, no apt). The specs are committed;
+   everything else is covered by jsdom + real-server tests.
+3. **Lyrics** — no licensed source is configured, so the endpoint returns 204
+   and the player explains why. Deliberate: scraping YouTube is not permitted.
+4. **Rooms are in memory** — a restart closes rooms by design (documented).
+5. **Queue reorder in rooms** — the protocol supports `QUEUE_MOVE`; the rooms
+   UI exposes add/remove/play but not drag-reorder yet. Playlist reorder is
+   fully implemented.
+6. **No PR opened** — commits are on `arena/c8719c38-music`; opening a PR is
+   yours to trigger.

@@ -1,9 +1,9 @@
 {
   "name": "syncbeat",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
-  "description": "SyncBeat — real-time multi-device listening room with a liquid-glass interface",
+  "description": "SyncBeat \u2014 a complete music app: real YouTube search and playback, a PostgreSQL library, and drift-corrected listening rooms in a liquid-glass interface.",
   "engines": {
     "node": ">=22.6"
   },
