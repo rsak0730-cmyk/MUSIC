@@ -52,6 +52,9 @@ android {
             minifyEnabled false
             shrinkResources false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // Lint's fatal checks stay on: MissingDefaultResource caught a real
+            // crash-on-configuration-change bug in the splash art. `checkReleaseBuilds`
+            // is left at its default so a new fatal issue still fails the build.
             if (hasReleaseKeystore) {
                 signingConfig signingConfigs.release
             } else {

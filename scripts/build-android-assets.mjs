@@ -226,9 +226,14 @@ for (const [name, scale] of Object.entries(DENSITIES)) {
 
 // Splash: portrait and landscape at a few densities.
 const SPLASH = { 'drawable-port-mdpi': [320, 480], 'drawable-port-hdpi': [480, 800], 'drawable-port-xhdpi': [720, 1280], 'drawable-port-xxhdpi': [960, 1600], 'drawable-port-xxxhdpi': [1280, 1920], 'drawable-land-mdpi': [480, 320], 'drawable-land-hdpi': [800, 480], 'drawable-land-xhdpi': [1280, 720], 'drawable-land-xxhdpi': [1600, 960], 'drawable-land-xxxhdpi': [1920, 1280] };
+// Density-qualified splash art. A default (unqualified) copy is written below:
+// without it, lint's MissingDefaultResource check fails the release build, and
+// more importantly the drawable would crash on any configuration that does not
+// match one of these qualifiers.
 for (const [dir, [w, h]] of Object.entries(SPLASH)) {
   total += write(join(RES, dir, 'splash_bg.png'), w, h, drawSplash(w, h));
 }
+total += write(join(RES, 'drawable/splash_bg.png'), 1080, 1920, drawSplash(1080, 1920));
 
 // The pre-Android-12 layer-list needs one density-independent bitmap. Named
 // uniquely: a drawable/splash.png would collide with drawable/splash.xml and
