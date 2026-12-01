@@ -30,6 +30,18 @@ import { PlayerProvider, usePlayer, currentTrack } from '@/store/player';
 import { usePlayerBridge } from '@/hooks/usePlayerBridge';
 import { useRoom } from '@/hooks/useRoom';
 import { useArtworkTexture, useMaterialSettings, useSpecularTracking } from '@/hooks/useGlass';
+import {
+  hideSplash,
+  initNative,
+  isNative,
+  onBackButton,
+  onDeepLink,
+  onNetworkChange,
+  roomCodeFromDeepLink,
+} from '@/native/platform';
+import { closeApp } from '@/native/closeApp';
+import { apiBase, loadServerBase } from '@/lib/server';
+import { ServerSetup } from '@/views/ServerSetup';
 import { useRouter, type RouteName } from '@/lib/router';
 import { api, describeFailure, type PlaylistDto, type ProviderReport, type SearchHit, type TrackDto, type UserDto } from '@/lib/api';
 import { loadSettings, rememberRoom, saveSettings, type Settings } from '@/lib/settings';
@@ -41,6 +53,11 @@ function Shell(): React.JSX.Element {
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const [user, setUser] = useState<UserDto | null>(null);
   const [identityResolved, setIdentityResolved] = useState(false);
+  // Native first run: the APK ships bundled assets, so until a backend address
+  // is known every screen would show an offline state. Ask once, up front.
+  const [needsServer, setNeedsServer] = useState(
+    () => isNative() && !apiBase(),
+  );
   const [capabilities, setCapabilities] = useState<ProviderReport | null>(null);
   const [searchConfigured, setSearchConfigured] = useState(false);
   const [playlists, setPlaylists] = useState<PlaylistDto[]>([]);
@@ -312,6 +329,74 @@ function Shell(): React.JSX.Element {
     return () => window.removeEventListener('popstate', onPop);
   }, [playerOpen]);
 
+  /* ------------------------------------------------------ native boot */
+
+  useEffect(() => {
+    if (!isNative()) return;
+    let dispose: (() => void) | undefined;
+
+    // The APK ships bundled assets and calls a real server, so the base URL has
+    // to be resolved before the first API call. Doing it here (rather than at
+    // module load) keeps the web path untouched.
+    loadServerBase();
+    if (!apiBase()) setNeedsServer(true);
+
+    void initNative({ onExit: () => void closeApp(), dark: true }).then((off) => {
+      dispose = off;
+      // The shell has painted: drop the launch splash rather than on a timer,
+      // so a cold start on a slow device never shows a white frame.
+      void hideSplash();
+    });
+
+    return () => dispose?.();
+  }, []);
+
+  /* ------------------------------------------------------ native shell */
+
+  // Android hardware back. The platform handler cannot know what is open, so it
+  // asks the web layer: close the player, then close a sheet, then let the
+  // router pop history, then exit. Deferring everything else to the existing
+  // popstate path keeps one source of truth for navigation.
+  useEffect(() => {
+    if (!isNative()) return;
+    const off = onBackButton.on(({ canGoBack }) => {
+      if (playerOpen) {
+        closePlayer();
+        return;
+      }
+      if (authOpen) {
+        setAuthOpen(false);
+        return;
+      }
+      if (canGoBack) {
+        window.history.back();
+        return;
+      }
+      // At the root with nothing open: leaving is the correct behaviour.
+      void closeApp();
+    });
+    return off;
+  }, [playerOpen, closePlayer, authOpen]);
+
+  // Deep links: syncbeat://room/ABC123 focuses that room instead of reloading.
+  useEffect(() => {
+    if (!isNative()) return;
+    return onDeepLink.on(({ url }) => {
+      const code = roomCodeFromDeepLink(url);
+      if (code) {
+        setPendingRoom(code);
+        navigate('rooms');
+      }
+    });
+  }, [navigate]);
+
+  // Connectivity from the OS rather than navigator.onLine, which lies behind a
+  // captive portal. Drives the existing offline banner.
+  useEffect(() => {
+    if (!isNative()) return;
+    return onNetworkChange.on(({ connected }) => setOnline(connected));
+  }, []);
+
   /* ---------------------------------------------------------- keyboard */
 
   useEffect(() => {
@@ -367,6 +452,20 @@ function Shell(): React.JSX.Element {
   }, []);
 
   const authOpenMode = user?.isGuest ? 'upgrade' : authMode;
+
+  if (needsServer) {
+    return (
+      <ServerSetup
+        onReady={() => {
+          setNeedsServer(false);
+          // A new backend means new identity and library: reload cleanly rather
+          // than keeping state fetched from nowhere.
+          window.location.reload();
+        }}
+        onSkip={() => setNeedsServer(false)}
+      />
+    );
+  }
 
   return (
     <>

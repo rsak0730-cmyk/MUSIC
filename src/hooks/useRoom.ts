@@ -8,6 +8,7 @@ import type {
   SyncFrame,
 } from '@shared/protocol';
 import type { ClockEstimate } from '@shared/sync';
+import { socketUrl } from '@/lib/server';
 import { RoomSocket, type ConnectionState } from '@/lib/socket';
 
 export interface ReactionBurst {
@@ -202,7 +203,7 @@ export function useRoom(serverUrl: string | null): RoomApi {
   const setServerUrl = useCallback((url: string | null) => {
     const socket = socketRef.current;
     if (!socket) return;
-    socket.setUrl(url ?? `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws`);
+    socket.setUrl(url ?? socketUrl());
   }, []);
 
   const role = useMemo(() => {

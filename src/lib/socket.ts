@@ -1,4 +1,5 @@
 import type { ClientMessage, ServerMessage } from '@shared/protocol';
+import { socketUrl } from './server';
 import { bestEstimate, estimateClockOffset, type ClockEstimate } from '@shared/sync';
 
 export type ConnectionState = 'connecting' | 'open' | 'reconnecting' | 'offline';
@@ -17,8 +18,9 @@ const BASE_BACKOFF = 500;
 const PING_INTERVAL = 8_000;
 
 export function defaultSocketUrl(): string {
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${window.location.host}/ws`;
+  // Shared with REST so rooms can never point at a different backend than the
+  // library does (which would split the product in two).
+  return socketUrl();
 }
 
 /**

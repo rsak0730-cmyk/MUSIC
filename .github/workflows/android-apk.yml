@@ -1,5 +1,16 @@
 name: android-apk
 
+# Builds a debug and a release APK on every push to a branch, and on demand.
+#
+# Artifacts are delivered three ways, because "download the APK" must work
+# without an account or a running IP:
+#   1. committed to `android-artifacts/` on the branch (survives everything)
+#   2. uploaded as a GitHub Actions artifact (30-day retention)
+#   3. attached to a GitHub Release for tagged builds
+#
+# The job fails loudly if either APK is missing or unparseable — a green run
+# always means two real, installable files exist.
+
 on:
   push:
     branches: ['**']
@@ -8,40 +19,143 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  probe:
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Collect toolchain report
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Sync Capacitor
+        run: npx cap sync android
+
+      - name: Generate Android icons and splash
+        run: node scripts/build-android-assets.mjs
+
+      - name: Stamp version from package.json
+        run: node scripts/stamp-android-version.mjs
+
+      - name: Prepare signing keystore
+        id: signing
         run: |
+          # Prefer a real release key from repository secrets. Otherwise create a
+          # throwaway keystore: the APK stays installable, it just is not
+          # publishable to Play, and the build says so.
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            echo "Using repository release keystore."
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > android/release.jks
+            {
+              echo "storeFile=../release.jks"
+              echo "storePassword=${{ secrets.ANDROID_STORE_PASSWORD }}"
+              echo "keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}"
+              echo "keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}"
+            } > android/keystore.properties
+            echo "signed=release-key" >> "$GITHUB_OUTPUT"
+          else
+            echo "No release keystore in secrets; generating a CI keystore."
+            keytool -genkeypair -v \
+              -keystore android/release.jks \
+              -alias syncbeat \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass syncbeat-ci -keypass syncbeat-ci \
+              -dname "CN=SyncBeat CI, OU=Build, O=SyncBeat, L=CI, S=CI, C=IN"
+            {
+              echo "storeFile=../release.jks"
+              echo "storePassword=syncbeat-ci"
+              echo "keyAlias=syncbeat"
+              echo "keyPassword=syncbeat-ci"
+            } > android/keystore.properties
+            echo "signed=ci-key" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Build release APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Verify both APKs are real and parseable
+        run: |
+          set -euo pipefail
+          DEBUG_APK=$(find android/app/build/outputs/apk/debug -name '*.apk' | head -1)
+          RELEASE_APK=$(find android/app/build/outputs/apk/release -name '*.apk' | head -1)
+          test -n "$DEBUG_APK"   || { echo "::error::no debug APK produced"; exit 1; }
+          test -n "$RELEASE_APK" || { echo "::error::no release APK produced"; exit 1; }
+
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          AAPT=$(find "$SDK/build-tools" -name aapt2 | sort -r | head -1)
+          APKSIGNER=$(find "$SDK/build-tools" -name apksigner | sort -r | head -1)
+
+          for apk in "$DEBUG_APK" "$RELEASE_APK"; do
+            echo "--- $apk ---"
+            ls -lh "$apk"
+            # A zip with an AndroidManifest is a real APK; anything else is a lie.
+            unzip -l "$apk" | grep -q 'AndroidManifest.xml' || { echo "::error::$apk has no manifest"; exit 1; }
+            unzip -l "$apk" | grep -q 'classes.dex'          || { echo "::error::$apk has no dex"; exit 1; }
+            unzip -l "$apk" | grep -q 'assets/public/index.html' || { echo "::error::$apk is missing the web bundle"; exit 1; }
+            "$APKSIGNER" verify --print-certs "$apk" | head -4
+          done
+
+          "$AAPT" dump badging "$RELEASE_APK" | head -20
+          mkdir -p android-artifacts
+          cp "$DEBUG_APK"   android-artifacts/syncbeat-debug.apk
+          cp "$RELEASE_APK" android-artifacts/syncbeat-release.apk
           {
-            echo "# Runner toolchain report"
-            echo ""
-            echo "Generated by CI on $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            echo ""
-            echo '```'
-            echo "runner: $RUNNER_OS $RUNNER_ARCH"
-            java -version 2>&1 | head -3
-            echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
-            echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}"
-            echo "--- sdk contents ---"
-            ls "${ANDROID_HOME:-/nonexistent}" 2>/dev/null
-            echo "--- build-tools ---"
-            ls "${ANDROID_HOME}/build-tools" 2>/dev/null
-            echo "--- platforms ---"
-            ls "${ANDROID_HOME}/platforms" 2>/dev/null
-            echo "--- tools on PATH ---"
-            for t in gradle sdkmanager adb keytool zipalign apksigner node npm; do
-              printf '%-12s %s\n' "$t" "$(command -v $t || echo MISSING)"
-            done
-            echo '```'
-          } > ci-report.md
-          cat ci-report.md
-      - name: Commit report back to branch
+            echo "Built $(date -u +%Y-%m-%dT%H:%M:%SZ) from ${GITHUB_SHA:0:7}"
+            echo "signed with: ${{ steps.signing.outputs.signed }}"
+            echo
+            "$AAPT" dump badging "$RELEASE_APK" | grep -E "^package:|^application-label:|^sdkVersion:|^targetSdkVersion:|^uses-permission:" || true
+            echo
+            echo "checksums (sha256):"
+            (cd android-artifacts && sha256sum *.apk)
+          } > android-artifacts/BUILD-INFO.txt
+          cat android-artifacts/BUILD-INFO.txt
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: syncbeat-apk-${{ github.sha }}
+          path: android-artifacts/*.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Commit APKs to the branch
         run: |
           git config user.name  "syncbeat-ci"
           git config user.email "ci@syncbeat.invalid"
-          git add ci-report.md
-          git commit -m "ci: runner toolchain report [skip ci]" || echo "no changes"
-          git push
+          git add -f android-artifacts/
+          if git diff --cached --quiet; then
+            echo "APKs unchanged; nothing to commit."
+          else
+            git commit -m "build(android): APK artifacts for ${GITHUB_SHA:0:7} [skip ci]"
+            git push
+          fi
+
+      - name: Attach to a release on tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            android-artifacts/syncbeat-debug.apk
+            android-artifacts/syncbeat-release.apk

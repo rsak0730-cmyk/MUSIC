@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Adaptive icon: the launcher supplies the mask, so the foreground is the mark
+  with transparent padding and the background is the stage colour. Keeping them
+  separate is what makes the icon look native on Pixel, Samsung and OnePlus
+  launchers instead of showing a pre-rounded square.
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@mipmap/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>

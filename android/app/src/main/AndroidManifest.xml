@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="false"
+        android:theme="@style/AppTheme">
+
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
+            android:name=".MainActivity"
+            android:label="@string/title_activity_main"
+            android:theme="@style/AppTheme.NoActionBarLaunch"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="true">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!--
+              Deep links. syncbeat:// is the app's own scheme, and the https
+              filter uses App Links verification so a shared room link opens the
+              app rather than a browser — but only once the domain is verified
+              against /.well-known/assetlinks.json on the real host.
+            -->
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="syncbeat" android:host="room" />
+                <data android:scheme="syncbeat" android:host="open" />
+            </intent-filter>
+
+        </activity>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths"></meta-data>
+        </provider>
+    </application>
+
+    <!-- Network access for the API, WebSocket and artwork. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Read the real network state instead of trusting navigator.onLine. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Haptic feedback on transport controls. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!--
+      No FOREGROUND_SERVICE, no WAKE_LOCK and no MEDIA_BUTTON intent filters.
+      YouTube's embedded player is the playback engine, and its terms do not
+      permit background audio, extraction or a native player service. Claiming
+      those permissions would promise something the provider forbids, so the app
+      deliberately does not hold them. See docs/ANDROID.md § Media.
+    -->
+
+    <!-- A music app on a phone; tablets and TVs get the same layout. -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+</manifest>

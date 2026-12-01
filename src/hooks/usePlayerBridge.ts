@@ -10,6 +10,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { tapFeedback } from '@/native/platform';
 import { YouTubeController, type PlayerStatus } from '@/lib/youtubePlayer';
 import { currentTrack, usePlayer } from '@/store/player';
 import { api, type TrackDto } from '@/lib/api';
@@ -131,14 +132,29 @@ export function usePlayerBridge(enabled: boolean): PlayerBridgeApi {
       navigator.mediaSession.setActionHandler('seekto', (details) => {
         if (typeof details.seekTime === 'number') controllerRef.current?.seek(details.seekTime * 1000);
       });
+
+      // Android's media notification draws a progress bar from `positionState`.
+      // Without it the system shows an indeterminate bar, which looks broken on
+      // the lock screen. `duration` must be finite or the call throws.
+      if (Number.isFinite(state.durationMs) && state.durationMs > 0) {
+        const position = Math.min(state.positionMs / 1000, state.durationMs / 1000);
+        navigator.mediaSession.setPositionState({
+          duration: state.durationMs / 1000,
+          position: Math.max(0, position),
+          playbackRate: 1,
+        });
+      }
     } catch {
       /* MediaSession is best-effort; a failure must not break playback */
     }
-  }, [track, state.status, dispatch]);
+  }, [track, state.status, state.positionMs, state.durationMs, dispatch]);
 
   /* ------------------------------------------------------------ controls */
 
   const toggle = useCallback(() => {
+    // A transport press is the one interaction that should always feel
+    // physical on a phone. No-op on the web.
+    void tapFeedback();
     const controller = controllerRef.current;
     if (!controller || !track) return;
     if (state.status === 'playing') controller.pause();
@@ -146,6 +162,8 @@ export function usePlayerBridge(enabled: boolean): PlayerBridgeApi {
   }, [state.status, track]);
 
   const seek = useCallback((positionMs: number) => {
+    // Deliberately no haptic here: scrubbing fires continuously and would buzz
+    // the whole way through a track.
     controllerRef.current?.seek(positionMs);
     dispatch({ type: 'progress', positionMs });
   }, [dispatch]);

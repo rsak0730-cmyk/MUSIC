@@ -1443,3 +1443,157 @@ body[data-player-open='true'] { overflow: hidden; }
   color: var(--text-3);
   line-height: 1.6;
 }
+
+/* ============================================================================
+   Native shell (Android)
+   ============================================================================
+   Only active when the platform layer sets `data-native` on <html>, so the web
+   build is untouched. These are the differences between "a website in a frame"
+   and "an app on a phone".
+*/
+:where(html[data-native]) {
+  /* The WebView rubber-band makes a packaged app feel like a browser page. */
+  overscroll-behavior: none;
+}
+
+/* Long-press text selection is wrong on chrome and labels: it pops a copy menu
+   when the user meant to tap a control. Content that people might want to copy
+   (track titles in a detail view, lyrics) opts back in. */
+:where(html[data-native]) .sidebar,
+:where(html[data-native]) .nav,
+:where(html[data-native]) .mini,
+:where(html[data-native]) .transport,
+:where(html[data-native]) .player__head,
+:where(html[data-native]) button,
+:where(html[data-native]) [role='button'] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Kill the grey tap flash: Android's WebView paints one over any element with a
+   click handler, which reads as lag on a dark UI. Real press feedback comes from
+   --press-scale in the glass layer instead. */
+:where(html[data-native]) * {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Scrolling inside the app should feel native: no visible scrollbars on the
+   content scroller, and momentum scrolling on nested lists. */
+:where(html[data-native]) .main {
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+:where(html[data-native]) .main::-webkit-scrollbar {
+  display: none;
+}
+
+/* Keyboard open: lift the persistent controls so the IME never covers the mini
+   player or the bottom nav. `data-keyboard` is set by the platform layer. */
+:where(html[data-keyboard='open']) .mini {
+  bottom: calc(var(--s-3) + env(safe-area-inset-bottom));
+  transition: bottom 180ms var(--ease-out);
+}
+
+:where(html[data-keyboard='open']) .sidebar {
+  transform: translateY(120%);
+  transition: transform 180ms var(--ease-out);
+}
+
+:where(html[data-keyboard='open']) .main {
+  padding-bottom: var(--s-6);
+}
+
+/* A 300ms delay on the first tap is the single biggest "this is a website"
+   tell. The viewport meta already disables it; this makes it explicit. */
+:where(html[data-native]) a,
+:where(html[data-native]) button {
+  touch-action: manipulation;
+}
+
+/* ----------------------------------------------------------------- server */
+
+/* First-run backend configuration. Full-bleed so it reads as an app onboarding
+   screen, not a modal stacked on top of a page that failed to load. */
+.serversetup {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-sheet);
+  display: grid;
+  place-items: center;
+  padding: calc(var(--s-6) + env(safe-area-inset-top)) var(--s-4) calc(var(--s-6) + env(safe-area-inset-bottom));
+  background: var(--stage-0);
+  overflow-y: auto;
+}
+
+.serversetup__inner {
+  width: min(460px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  align-items: flex-start;
+}
+
+.serversetup__mark {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(145deg, var(--accent), var(--accent-2, var(--accent)));
+  box-shadow: 0 18px 40px -18px var(--accent-glow);
+}
+
+.serversetup__title {
+  font-size: clamp(1.7rem, 6vw, 2.2rem);
+  letter-spacing: -0.03em;
+  font-weight: 640;
+  margin: var(--s-2) 0 0;
+}
+
+.serversetup__lede {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  max-width: 44ch;
+}
+
+.serversetup__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding: var(--s-4);
+  width: min(460px, calc(100vw - 2 * var(--s-4)));
+  border-radius: var(--r-lg);
+}
+
+.serversetup__actions {
+  display: flex;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+
+.serversetup__status {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.serversetup__status[data-tone='ok'] { color: oklch(0.82 0.13 155); }
+.serversetup__status[data-tone='error'] { color: oklch(0.78 0.15 25); }
+
+.serversetup__skip {
+  margin-top: var(--s-2);
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}

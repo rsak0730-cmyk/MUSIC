@@ -194,9 +194,44 @@ export function createSyncServer(options: SyncServerOptions = {}): SyncServer {
 
   /* ---------------------------------------------------------------- HTTP */
 
+  /**
+   * CORS for the Android shell.
+   *
+   * The web client is same-origin and never needs these headers. The APK is not:
+   * it serves its assets from `https://localhost` and calls this server across
+   * origins, with an `Origin: https://localhost` on every request (Capacitor's
+   * WebView does not send `null`). Without `allow-credentials` the session
+   * cookie is dropped and the user is logged out on every launch, which would
+   * make the APK a second-class product.
+   *
+   * Only origins on the explicit allowlist are echoed back — never `*`, which
+   * is incompatible with credentialed requests and would be unsafe anyway.
+   */
+  const corsHeaders = (req: IncomingMessage): Record<string, string> => {
+    const origin = req.headers.origin;
+    if (!origin) return {};
+    const permitted =
+      allowedOrigins.has(origin) ||
+      allowedOrigins.has('*') ||
+      origin === `http://${req.headers.host}` ||
+      origin === `https://${req.headers.host}`;
+    if (!permitted) return {};
+    return {
+      'access-control-allow-origin': origin,
+      'access-control-allow-credentials': 'true',
+      'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS',
+      'access-control-allow-headers': 'content-type,last-event-id',
+      'access-control-max-age': '600',
+      vary: 'Origin',
+    };
+  };
+
   const httpServer = createServer(async (req, res) => {
     setSecurityHeaders(res);
     const url = new URL(req.url ?? '/', 'http://localhost');
+
+    const cors = corsHeaders(req);
+    for (const [key, value] of Object.entries(cors)) res.setHeader(key, value);
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204).end();

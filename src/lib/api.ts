@@ -1,3 +1,5 @@
+import { apiBase } from './server';
+
 /**
  * Typed REST client.
  *
@@ -102,7 +104,7 @@ export type ApiFailure =
 export type Result<T> = { ok: true; data: T } | { ok: false; failure: ApiFailure };
 
 export class ApiClient {
-  constructor(private readonly base = '') {}
+  constructor(private readonly base?: string) {}
 
   private async request<T>(
     path: string,
@@ -114,10 +116,15 @@ export class ApiClient {
 
     let res: Response;
     try {
-      res = await fetch(`${this.base}${path}`, {
+      // `apiBase()` is empty on the web (relative URLs, same origin) and a real
+      // origin inside the Android shell, where the backend is a different host.
+      const base = this.base ?? apiBase();
+      res = await fetch(`${base}${path}`, {
         ...rest,
         headers,
-        credentials: 'same-origin',
+        // Sessions are httpOnly cookies; they must travel cross-origin when the
+        // APK talks to a remote backend.
+        credentials: 'include',
         ...(json !== undefined ? { body: JSON.stringify(json) } : {}),
       });
     } catch (error) {

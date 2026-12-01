@@ -32,6 +32,17 @@ export const toTrackDto = (row: TrackRow): TrackDto => ({
 });
 
 /** Cookies must be set with the request's scheme in mind. */
+/**
+ * Cookie SameSite policy for this deployment.
+ *
+ * Read from the environment rather than inferred from the request: a proxied
+ * request can look same-site while the APK is genuinely cross-origin, and
+ * guessing would silently break logins.
+ */
+function sameSite(): 'lax' | 'none' {
+  return (process.env.SESSION_SAMESITE ?? '').toLowerCase() === 'none' ? 'none' : 'lax';
+}
+
 function secure(req: RequestContext['req']): boolean {
   return (
     (req.headers['x-forwarded-proto'] ?? '').toString().includes('https') ||
@@ -86,7 +97,7 @@ export function buildRouter(): Router {
         userAgent: req.headers['user-agent'],
       });
       if ('error' in result) return { status: 409, json: { error: result.error } };
-      res.setHeader('set-cookie', sessionCookie(result.session.cookie, { secure: secure(req), maxAgeMs: SESSION_TTL_MS }));
+      res.setHeader('set-cookie', sessionCookie(result.session.cookie, { secure: secure(req), maxAgeMs: SESSION_TTL_MS, sameSite: sameSite() }));
       return { json: { user: result.user } };
     },
     { publicWrite: true },
@@ -103,7 +114,7 @@ export function buildRouter(): Router {
         userAgent: req.headers['user-agent'],
       });
       if ('error' in result) return { status: 401, json: { error: result.error } };
-      res.setHeader('set-cookie', sessionCookie(result.session.cookie, { secure: secure(req), maxAgeMs: SESSION_TTL_MS }));
+      res.setHeader('set-cookie', sessionCookie(result.session.cookie, { secure: secure(req), maxAgeMs: SESSION_TTL_MS, sameSite: sameSite() }));
       return { json: { user: result.user } };
     },
     { publicWrite: true },
@@ -116,7 +127,7 @@ export function buildRouter(): Router {
       const input = (body ?? {}) as Record<string, unknown>;
       const displayName = typeof input.displayName === 'string' ? input.displayName : '';
       const result = await s.auth.guest(displayName, req.headers['user-agent']);
-      res.setHeader('set-cookie', sessionCookie(result.session.cookie, { secure: secure(req), maxAgeMs: SESSION_TTL_MS }));
+      res.setHeader('set-cookie', sessionCookie(result.session.cookie, { secure: secure(req), maxAgeMs: SESSION_TTL_MS, sameSite: sameSite() }));
       return { json: { user: result.user } };
     },
     { publicWrite: true },

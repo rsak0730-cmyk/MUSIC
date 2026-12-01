@@ -179,15 +179,35 @@ export function parseCookies(header: string | undefined): Record<string, string>
   return out;
 }
 
-export function sessionCookie(value: string, opts: { secure: boolean; maxAgeMs: number }): string {
+/**
+ * Session cookie.
+ *
+ * `SameSite` is a real decision, not a default:
+ *  - `Lax` (default) is correct for the web app, where every request is
+ *    same-origin. It also blocks CSRF for free.
+ *  - `None` is required by the Android shell, which serves its assets from
+ *    `https://localhost` and calls the API on another host. A Lax cookie is
+ *    silently dropped there, so the user would be logged out on every launch.
+ *    Browsers refuse `SameSite=None` without `Secure`, hence the pairing.
+ *
+ * The server default stays Lax; the APK deployment sets
+ * `SESSION_SAMESITE=none` alongside `ALLOWED_ORIGINS=https://localhost`.
+ */
+export function sessionCookie(
+  value: string,
+  opts: { secure: boolean; maxAgeMs: number; sameSite?: 'lax' | 'strict' | 'none' },
+): string {
+  const sameSite = opts.sameSite ?? 'lax';
   const flags = [
     `${SESSION_COOKIE}=${encodeURIComponent(value)}`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Lax',
+    `SameSite=${sameSite === 'none' ? 'None' : sameSite === 'strict' ? 'Strict' : 'Lax'}`,
     `Max-Age=${Math.floor(opts.maxAgeMs / 1000)}`,
   ];
-  if (opts.secure) flags.push('Secure');
+  // SameSite=None is invalid without Secure; force it rather than emit a cookie
+  // the browser will reject.
+  if (opts.secure || sameSite === 'none') flags.push('Secure');
   return flags.join('; ');
 }
 
