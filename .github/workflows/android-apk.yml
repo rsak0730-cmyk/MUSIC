@@ -12,7 +12,17 @@ jobs:
       - uses: actions/checkout@v4
       - name: Probe runner toolchain
         run: |
-          echo "runner: $RUNNER_OS $RUNNER_ARCH"
-          java -version 2>&1 | head -3 || echo "no java"
-          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
-          ls "${ANDROID_HOME:-/nonexistent}" 2>/dev/null | head -5 || true
+          {
+            echo "runner: $RUNNER_OS $RUNNER_ARCH"
+            java -version 2>&1 | head -3
+            echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+            ls "${ANDROID_HOME:-/nonexistent}" 2>/dev/null
+            echo "build-tools:"; ls "${ANDROID_HOME}/build-tools" 2>/dev/null
+            echo "platforms:"; ls "${ANDROID_HOME}/platforms" 2>/dev/null
+            which gradle sdkmanager adb keytool 2>/dev/null
+          } > /tmp/report.txt 2>&1
+          echo "----- REPORT -----"
+          cat /tmp/report.txt
+          echo "----- END -----"
+          echo "::error::$(cat /tmp/report.txt | tr '\n' '|')"
+          exit 1
