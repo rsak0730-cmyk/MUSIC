@@ -33,8 +33,17 @@ sha256sum syncbeat-release.apk      # compare with BUILD-INFO.txt
 
 ### On the phone
 
-1. Copy the APK to the device (USB, cloud drive, or open the repository file page
-   in the browser).
+The quickest route needs no cable and no clone — open this on the phone and the
+download saves straight to it:
+
+```
+https://raw.githubusercontent.com/rsak0730-cmyk/MUSIC/arena/c8719c38-music/android-artifacts/syncbeat-release.apk
+```
+
+Repository → `android-artifacts/` → **Download** works too, as does
+`gh run download` for the CI artifact.
+
+1. The APK is in the device's Downloads folder.
 2. Tap it. Android will say the file came from an unknown source — that is
    expected for any app distributed outside Play. Allow installs from that app
    (Settings → Apps → *your file manager / browser* → Install unknown apps).
