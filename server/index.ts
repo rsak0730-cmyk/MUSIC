@@ -27,6 +27,12 @@ import {
 } from '../shared/protocol.ts';
 import { RoomRegistry } from './registry.ts';
 import { sanitiseChat } from './room.ts';
+import { createDb, type Db } from './db.ts';
+import { createRepos, type Repos } from './repo.ts';
+import { AuthService } from './auth.ts';
+import { createProviders, type ProviderRegistry } from './providers/index.ts';
+import { createServices, type AppServices } from './services.ts';
+import { buildRouter } from './routes.ts';
 
 export interface SyncServerOptions {
   port?: number;
@@ -40,6 +46,12 @@ export interface SyncServerOptions {
   youtubeApiKey?: string | null;
   /** Disable the 2 s sync ticker (tests drive frames explicitly). */
   tickMs?: number;
+  /** Postgres URL; omit to use the embedded PGlite database. */
+  databaseUrl?: string | null;
+  /** PGlite data directory or ':memory:'. */
+  pglitePath?: string;
+  /** Optional fetch override so provider calls can be stubbed in tests. */
+  fetcher?: typeof fetch;
 }
 
 interface Client {
@@ -62,6 +74,8 @@ export interface SyncServer {
   close: () => Promise<void>;
   /** Exposed for tests that need to inspect state. */
   clients: Map<string, Client>;
+  /** Ready once the database has migrated and services exist. */
+  ready: Promise<{ db: Db; repos: Repos; auth: AuthService; services: AppServices; providers: ProviderRegistry } | null>;
 }
 
 const MIME: Record<string, string> = {
@@ -93,7 +107,6 @@ export function createSyncServer(options: SyncServerOptions = {}): SyncServer {
   const hasStatic = existsSync(join(staticDir, 'index.html'));
   const allowedOrigins = new Set(options.allowedOrigins ?? []);
   const youtubeApiKey = options.youtubeApiKey ?? process.env.YOUTUBE_API_KEY ?? null;
-  const startedAt = now();
 
   const clients = new Map<string, Client>();
   const sockets = new WeakMap<WebSocket, Client>();
@@ -107,6 +120,60 @@ export function createSyncServer(options: SyncServerOptions = {}): SyncServer {
     send(client.socket, { type: 'ERROR', code, message: message ?? code });
   };
 
+  /* ------------------------------------------------------------- services */
+
+  const router = buildRouter();
+  let booting = true;
+  let services: AppServices | null = null;
+  let bootPromise: SyncServer['ready'] = Promise.resolve(null);
+
+  // Sliding-window limiter keyed by IP + route group (REST). The WS protocol
+  // keeps its own token bucket, which is tighter because frames are cheap.
+  const hits = new Map<string, { count: number; reset: number }>();
+  const rateLimit = (key: string): boolean => {
+    const nowMs = now();
+    const windowMs = 60_000;
+    const limit = key.includes(':auth') ? 20 : 240;
+    const entry = hits.get(key);
+    if (!entry || entry.reset < nowMs) {
+      hits.set(key, { count: 1, reset: nowMs + windowMs });
+      return true;
+    }
+    entry.count += 1;
+    return entry.count <= limit;
+  };
+  if (typeof setInterval === 'function') {
+    const cleanup = setInterval(() => {
+      const t = now();
+      for (const [key, entry] of hits) if (entry.reset < t) hits.delete(key);
+    }, 60_000);
+    cleanup.unref?.();
+  }
+
+  const allowOrigin = (origin: string | undefined): boolean => {
+    if (!origin) return true; // same-origin navigations and non-browser clients omit it
+    const host = origin.replace(/^https?:\/\//, '');
+    if (allowedOrigins.has(origin)) return true;
+    const selfHost = selfHostHeader();
+    return host === selfHost;
+  };
+
+  let selfHost = '';
+  const selfHostHeader = (): string => selfHost;
+
+  const routerDeps = {
+    auth: {
+      fromCookie: async (cookie: string | null) => (services ? services.auth.fromCookie(cookie) : null),
+      logout: async (cookie: string | null) => (services ? services.auth.logout(cookie) : undefined),
+    } as unknown as AuthService,
+    get services(): AppServices {
+      if (!services) throw new Error('services_unavailable');
+      return services;
+    },
+    rateLimit,
+    allowOrigin,
+  };
+
   /* ---------------------------------------------------------------- HTTP */
 
   const httpServer = createServer(async (req, res) => {
@@ -118,32 +185,19 @@ export function createSyncServer(options: SyncServerOptions = {}): SyncServer {
       return;
     }
 
-    if (url.pathname === '/api/health') {
-      json(res, 200, {
-        ok: true,
-        rooms: registry.count,
-        peers: registry.peerCount,
-        uptimeMs: now() - startedAt,
-        protocol: PROTOCOL_VERSION,
-      });
+    if (booting) {
+      // API requests that arrive during DB migration get a clear retryable answer
+      // instead of a 404 (the SPA itself is served immediately below).
+      if (url.pathname.startsWith('/api/')) {
+        res.writeHead(503, { 'content-type': 'application/json', 'retry-after': '1' });
+        res.end(JSON.stringify({ error: 'starting' }));
+        return;
+      }
+    } else if (!services && url.pathname.startsWith('/api/')) {
+      res.writeHead(503, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'database_unavailable' }));
       return;
-    }
-
-    if (url.pathname === '/api/config') {
-      // Never cache: the key may be rotated on the host without a redeploy.
-      res.setHeader('Cache-Control', 'no-store');
-      json(res, 200, {
-        protocol: PROTOCOL_VERSION,
-        wsPath: '/ws',
-        // Absent key => client shows "paste a key in Settings" instead of failing silently.
-        youtubeApiKey: youtubeApiKey ?? null,
-        features: { reactions: true, queue: true, hostMigration: true, chat: true },
-      });
-      return;
-    }
-
-    if (url.pathname.startsWith('/api/')) {
-      json(res, 404, { error: 'not_found' });
+    } else if (await router.handle(req, res, routerDeps)) {
       return;
     }
 
@@ -603,7 +657,37 @@ export function createSyncServer(options: SyncServerOptions = {}): SyncServer {
       httpServer.listen(options.port ?? Number(process.env.PORT ?? 8080), options.host ?? '0.0.0.0', () => {
         httpServer.off('error', reject);
         const address = httpServer.address();
-        resolveListen(typeof address === 'object' && address ? address.port : 0);
+        const port = typeof address === 'object' && address ? address.port : 0;
+        selfHost = `localhost:${port}`;
+        bootPromise = (async () => {
+          try {
+            const db = await createDb({
+              url: options.databaseUrl ?? process.env.DATABASE_URL ?? null,
+              ...(options.pglitePath ? { pglitePath: options.pglitePath } : {}),
+              log: (m) => console.log(`[db] ${m}`),
+            });
+            const repos = createRepos(db);
+            const auth = new AuthService(repos);
+            const providers = createProviders({
+              youtubeApiKey,
+              cache: {
+                get: (key) => repos.search.get(key),
+                put: (key, payload, ttl, scope) => repos.search.put(key, payload, ttl, scope),
+              },
+              ...(options.fetcher ? { fetcher: options.fetcher } : {}),
+            });
+            services = createServices({ db, repos, auth, providers, registry, dbDriver: db.driver });
+            booting = false;
+            return { db, repos, auth, services, providers };
+          } catch (error) {
+            booting = false;
+            console.error('[db] failed to start:', (error as Error).message);
+            // The app still serves the shell and the room protocol; REST returns
+            // 503 so the failure is visible instead of silently degrading.
+            return null;
+          }
+        })();
+        resolveListen(port);
       });
     });
 
@@ -618,9 +702,11 @@ export function createSyncServer(options: SyncServerOptions = {}): SyncServer {
     clients.clear();
     await new Promise<void>((r) => wss.close(() => r()));
     await new Promise<void>((r) => httpServer.close(() => r()));
+    const ready = await bootPromise.catch(() => null);
+    await ready?.db.close().catch(() => {});
   };
 
-  return { httpServer, wss, registry, listen, close, clients };
+  return { httpServer, wss, registry, listen, close, clients, get ready() { return bootPromise; } };
 }
 
 /* ------------------------------------------------------------- utilities */
@@ -653,15 +739,6 @@ function setSecurityHeaders(res: ServerResponse): void {
   );
 }
 
-function json(res: ServerResponse, status: number, body: unknown): void {
-  const payload = JSON.stringify(body);
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'content-length': Buffer.byteLength(payload),
-    'cache-control': 'no-store',
-  });
-  res.end(payload);
-}
 
 function safeJoin(root: string, pathname: string): string | null {
   const decoded = decodeURIComponent(pathname.split('?')[0] ?? '/');

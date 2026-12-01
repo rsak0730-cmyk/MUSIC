@@ -8,3 +8,6 @@ dist/
 playwright-report/
 test-results/
 *.tsbuildinfo
+
+# Local embedded Postgres data (dev only)
+.data/
