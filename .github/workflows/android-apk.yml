@@ -119,7 +119,12 @@ jobs:
               echo "# Gradle failure (assembleDebug)"
               echo
               echo '```'
-              grep -vE '^\s+at (org|com|java|jdk|kotlin|dalvik)\.' /tmp/gradle-debug.log | head -120
+              awk '/\* What went wrong:/{flag=1} flag' /tmp/gradle-debug.log | head -40
+              echo '```'
+              echo
+              echo "Full log excerpt:"
+              echo '```'
+              tail -60 /tmp/gradle-debug.log
               echo '```'
             } > ../android-artifacts/BUILD-FAILURE.md
             tail -60 /tmp/gradle-debug.log
@@ -141,7 +146,14 @@ jobs:
               echo "# Gradle failure (assembleRelease)"
               echo
               echo '```'
-              grep -vE '^\s+at (org|com|java|jdk|kotlin|dalvik)\.' /tmp/gradle-release.log | head -120
+              # The "What went wrong" block is the only part that names a cause;
+              # a tail would be all stack frames.
+              awk '/\* What went wrong:/{flag=1} flag' /tmp/gradle-release.log | head -40
+              echo '```'
+              echo
+              echo "Full log excerpt:"
+              echo '```'
+              tail -60 /tmp/gradle-release.log
               echo '```'
             } > ../android-artifacts/BUILD-FAILURE.md
             echo "::error::assembleRelease failed"
