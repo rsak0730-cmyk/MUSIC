@@ -294,5 +294,6 @@ Answers at the end of this turn unblock Phase 0; the plan above is what I will e
 3. **Queue reorder / kick** — server and domain support `QUEUE_MOVE` and role removal;
    UI wiring is a small follow-up.
 4. **Room persistence** — in-memory by design; a restart clears rooms (documented in SECURITY.md).
-5. **`motion` dependency is installed but unused** — springs are CSS; the package can be
-   dropped from `package.json` to keep the tree honest (one-line change).
+5. ~~`motion` unused~~ — verified with a grep and a bundle scan, then removed from
+   `package.json`; springs are CSS (`--ease-spring`), so the dependency tree now
+   matches what actually ships.

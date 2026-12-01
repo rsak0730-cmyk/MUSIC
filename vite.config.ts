@@ -59,7 +59,6 @@ export default defineConfig({
         manualChunks(id: string) {
           if (id.includes('node_modules')) {
             if (id.includes('react')) return 'react';
-            if (id.includes('motion') || id.includes('framer')) return 'motion';
             return 'vendor';
           }
           return undefined;
