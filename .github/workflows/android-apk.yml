@@ -37,6 +37,16 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      - name: Use JDK 21 for Gradle
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          # The runner's default JDK is 25. Gradle 8.14 (and AGP 8.13) cannot
+          # parse class file major version 69, so the build fails at script
+          # compilation with a confusing "BUG! exception in phase 'semantic
+          # analysis'". Pinning to 21 — the version AGP tests against — fixes it
+          # deterministically instead of hoping the image default is old enough.
       - name: Install dependencies
         run: npm ci
 
@@ -84,6 +94,11 @@ jobs:
             } > android/keystore.properties
             echo "signed=ci-key" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Confirm the JDK Gradle will use
+        run: |
+          java -version 2>&1
+          echo "JAVA_HOME=$JAVA_HOME"
 
       - name: Build debug APK
         working-directory: android
