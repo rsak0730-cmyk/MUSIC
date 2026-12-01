@@ -1,0 +1,14 @@
+Built 2026-12-01T23:42:26Z from d1ab857
+signed with: ci-key
+
+package: name='com.syncbeat.app' versionCode='30000' versionName='3.0.0' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+targetSdkVersion:'36'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
+uses-permission: name='android.permission.VIBRATE'
+uses-permission: name='com.syncbeat.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+application-label:'SyncBeat'
+
+checksums (sha256):
+4625b52a34c783a63fdc5f4b95442a58b3075d33a515a234630ccdf5fbb9af9b  syncbeat-debug.apk
+ca788f12d9b428fec22edb415f2b01e8835b8852a60cccce6eb12430811fc877  syncbeat-release.apk
