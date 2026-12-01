@@ -32,33 +32,33 @@ WARNING: Using flatDir should be avoided because it doesn't support any meta-dat
 > Task :capacitor-app:preDebugBuild UP-TO-DATE
 > Task :capacitor-cordova-android-plugins:preBuild UP-TO-DATE
 > Task :capacitor-cordova-android-plugins:preDebugBuild UP-TO-DATE
-> Task :capacitor-android:writeDebugAarMetadata
+> Task :app:javaPreCompileDebug
 > Task :capacitor-app:writeDebugAarMetadata
+> Task :capacitor-android:writeDebugAarMetadata
 > Task :capacitor-haptics:preBuild UP-TO-DATE
 > Task :capacitor-haptics:preDebugBuild UP-TO-DATE
 > Task :capacitor-cordova-android-plugins:writeDebugAarMetadata
-> Task :app:javaPreCompileDebug
 > Task :capacitor-keyboard:preBuild UP-TO-DATE
 > Task :capacitor-keyboard:preDebugBuild UP-TO-DATE
 > Task :capacitor-haptics:writeDebugAarMetadata
 > Task :capacitor-network:preBuild UP-TO-DATE
 > Task :capacitor-network:preDebugBuild UP-TO-DATE
-> Task :capacitor-keyboard:writeDebugAarMetadata
 > Task :capacitor-preferences:preBuild UP-TO-DATE
-> Task :capacitor-network:writeDebugAarMetadata
 > Task :capacitor-preferences:preDebugBuild UP-TO-DATE
+> Task :capacitor-network:writeDebugAarMetadata
 > Task :capacitor-splash-screen:preBuild UP-TO-DATE
 > Task :capacitor-splash-screen:preDebugBuild UP-TO-DATE
+> Task :capacitor-keyboard:writeDebugAarMetadata
 > Task :capacitor-preferences:writeDebugAarMetadata
-> Task :capacitor-splash-screen:writeDebugAarMetadata
 > Task :capacitor-status-bar:preBuild UP-TO-DATE
 > Task :capacitor-status-bar:preDebugBuild UP-TO-DATE
+> Task :capacitor-splash-screen:writeDebugAarMetadata
 > Task :capacitor-status-bar:writeDebugAarMetadata
 > Task :capacitor-android:processDebugNavigationResources
 > Task :capacitor-app:processDebugNavigationResources
 > Task :capacitor-cordova-android-plugins:processDebugNavigationResources
-> Task :capacitor-haptics:processDebugNavigationResources
 > Task :app:checkDebugAarMetadata
+> Task :capacitor-haptics:processDebugNavigationResources
 > Task :capacitor-keyboard:processDebugNavigationResources
 > Task :capacitor-network:processDebugNavigationResources
 > Task :capacitor-preferences:processDebugNavigationResources
@@ -66,8 +66,8 @@ WARNING: Using flatDir should be avoided because it doesn't support any meta-dat
 > Task :capacitor-status-bar:processDebugNavigationResources
 > Task :app:processDebugNavigationResources
 > Task :app:generateDebugResValues
-> Task :app:compileDebugNavigationResources
 > Task :capacitor-android:generateDebugResValues
+> Task :app:compileDebugNavigationResources
 > Task :capacitor-android:generateDebugResources
 > Task :capacitor-android:packageDebugResources
 > Task :capacitor-app:generateDebugResValues
@@ -98,9 +98,7 @@ WARNING: Using flatDir should be avoided because it doesn't support any meta-dat
 > Task :app:generateDebugResources
 
 > Task :app:mergeDebugResources FAILED
-ERROR: /home/runner/work/MUSIC/MUSIC/android/app/src/main/res/values/colors.xml:3:20: Resource and asset merger: The string "--" is not permitted within comments.
-    org.xml.sax.SAXParseException; lineNumber: 3; columnNumber: 20; The string "--" is not permitted within comments.
-    
+ERROR: [drawable/splash] /home/runner/work/MUSIC/MUSIC/android/app/src/main/res/drawable/splash.png [drawable/splash] /home/runner/work/MUSIC/MUSIC/android/app/src/main/res/drawable/splash.xml: Resource and asset merger: Duplicate resources
 
 [Incubating] Problems report is available at: file:///home/runner/work/MUSIC/MUSIC/android/build/reports/problems/problems-report.html
 
@@ -108,7 +106,7 @@ FAILURE: Build failed with an exception.
 
 * What went wrong:
 Execution failed for task ':app:mergeDebugResources'.
-> /home/runner/work/MUSIC/MUSIC/android/app/src/main/res/values/colors.xml:3:20: Error: The string "--" is not permitted within comments.
+> [drawable/splash] /home/runner/work/MUSIC/MUSIC/android/app/src/main/res/drawable/splash.png	[drawable/splash] /home/runner/work/MUSIC/MUSIC/android/app/src/main/res/drawable/splash.xml: Error: Duplicate resources
 
 * Try:
 > Run with --info or --debug option to get more log output.
@@ -117,8 +115,10 @@ Execution failed for task ':app:mergeDebugResources'.
 
 * Exception is:
 org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:mergeDebugResources'.
-Caused by: com.android.build.gradle.tasks.ResourceException: /home/runner/work/MUSIC/MUSIC/android/app/src/main/res/values/colors.xml:3:20: Error: The string "--" is not permitted within comments.
-Caused by: /home/runner/work/MUSIC/MUSIC/android/app/src/main/res/values/colors.xml:3:20: Error: The string "--" is not permitted within comments.
-	... 124 more
+Caused by: com.android.build.gradle.tasks.ResourceException: [drawable/splash] /home/runner/work/MUSIC/MUSIC/android/app/src/main/res/drawable/splash.png	[drawable/splash] /home/runner/work/MUSIC/MUSIC/android/app/src/main/res/drawable/splash.xml: Error: Duplicate resources
+Caused by: [drawable/splash] /home/runner/work/MUSIC/MUSIC/android/app/src/main/res/drawable/splash.png	[drawable/splash] /home/runner/work/MUSIC/MUSIC/android/app/src/main/res/drawable/splash.xml: Error: Duplicate resources
+	... 153 more
 
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.
 ```
