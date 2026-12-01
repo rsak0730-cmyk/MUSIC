@@ -96,7 +96,12 @@ export class Router {
   async handle(
     req: IncomingMessage,
     res: ServerResponse,
-    deps: { auth: AuthService; services: unknown; rateLimit: (key: string) => boolean; allowOrigin: (origin: string | undefined) => boolean },
+    deps: {
+      auth: AuthService;
+      services: unknown;
+      rateLimit: (key: string) => boolean;
+      allowOrigin: (origin: string | undefined, host: string | undefined) => boolean;
+    },
   ): Promise<boolean> {
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (!url.pathname.startsWith('/api/')) return false;
@@ -117,14 +122,19 @@ export class Router {
       return true;
     }
 
-    const ip = req.socket.remoteAddress ?? 'unknown';
-    if (!deps.rateLimit(`${ip}:${url.pathname.split('/')[2] ?? ''}`)) {
+    // Behind a proxy/tunnel every request shares the proxy's socket address, so
+    // a naive IP limit would throttle all users together. Prefer the first
+    // X-Forwarded-For hop when present; fall back to the socket address.
+    const forwarded = (req.headers['x-forwarded-for'] ?? '').toString().split(',')[0]?.trim();
+    const ip = forwarded || req.socket.remoteAddress || 'unknown';
+    const group = url.pathname.startsWith('/api/auth/') ? 'auth' : 'api';
+    if (!deps.rateLimit(`${ip}:${group}`)) {
       json(res, 429, { error: 'rate_limited' });
       return true;
     }
 
     // Writes from a browser must come from an allowed origin (CSRF defence).
-    if (method !== 'GET' && !matched.route.publicWrite && !deps.allowOrigin(req.headers.origin)) {
+    if (method !== 'GET' && !matched.route.publicWrite && !deps.allowOrigin(req.headers.origin, req.headers.host)) {
       json(res, 403, { error: 'bad_origin' });
       return true;
     }

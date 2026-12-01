@@ -423,6 +423,16 @@ export function sanitiseName(name: string): string {
   return cleaned.slice(0, LIMITS.nameLength.max) || 'Guest';
 }
 
+/** Removes control characters; deliberately does NOT truncate (see callers). */
+export function stripControlCharacters(text: string): string {
+  return text.replace(/[\u0000-\u001f\u007f]/g, '');
+}
+
+/**
+ * @deprecated Truncating sanitiser. Kept only for callers that must never
+ * reject (system notices); user-authored chat is validated instead so an
+ * over-long message is refused rather than silently shortened.
+ */
 export function sanitiseChat(text: string): string {
-  return text.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, LIMITS.chatLength);
+  return stripControlCharacters(text).trim().slice(0, LIMITS.chatLength);
 }

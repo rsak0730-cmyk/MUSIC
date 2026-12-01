@@ -26,7 +26,7 @@ import {
   type ServerMessage,
 } from '../shared/protocol.ts';
 import { RoomRegistry } from './registry.ts';
-import { sanitiseChat } from './room.ts';
+import { stripControlCharacters } from './room.ts';
 import { createDb, type Db } from './db.ts';
 import { createRepos, type Repos } from './repo.ts';
 import { AuthService } from './auth.ts';
@@ -130,10 +130,19 @@ export function createSyncServer(options: SyncServerOptions = {}): SyncServer {
   // Sliding-window limiter keyed by IP + route group (REST). The WS protocol
   // keeps its own token bucket, which is tighter because frames are cheap.
   const hits = new Map<string, { count: number; reset: number }>();
+  /**
+   * Per-IP sliding window.
+   *
+   * Bucketed every route: a single page view legitimately fires a dozen calls
+   * (recommendations, likes, history, playlists, providers...), so bucketing by
+   * path meant the next navigation got 429s. The limit is a burst size a human
+   * cannot reach by clicking, while still stopping scripted abuse. Auth keeps a
+   * much tighter budget because that is the credential-guessing surface.
+   */
   const rateLimit = (key: string): boolean => {
     const nowMs = now();
     const windowMs = 60_000;
-    const limit = key.includes(':auth') ? 20 : 240;
+    const limit = key.includes(':auth') ? 20 : 60;
     const entry = hits.get(key);
     if (!entry || entry.reset < nowMs) {
       hits.set(key, { count: 1, reset: nowMs + windowMs });
@@ -150,16 +159,25 @@ export function createSyncServer(options: SyncServerOptions = {}): SyncServer {
     cleanup.unref?.();
   }
 
-  const allowOrigin = (origin: string | undefined): boolean => {
+  /**
+   * CSRF guard for browser writes.
+   *
+   * Compares the Origin host against the request's own Host header. That is
+   * correct behind any proxy or tunnel (the Host the browser used is the Host
+   * the proxy forwards) and does not depend on the port this process bound —
+   * checking the bound port broke writes through the Vite dev proxy.
+   */
+  const allowOrigin = (origin: string | undefined, host: string | undefined): boolean => {
     if (!origin) return true; // same-origin navigations and non-browser clients omit it
-    const host = origin.replace(/^https?:\/\//, '');
     if (allowedOrigins.has(origin)) return true;
-    const selfHost = selfHostHeader();
-    return host === selfHost;
+    let originHost: string;
+    try {
+      originHost = new URL(origin).host;
+    } catch {
+      return false;
+    }
+    return Boolean(host) && originHost === host;
   };
-
-  let selfHost = '';
-  const selfHostHeader = (): string => selfHost;
 
   const routerDeps = {
     auth: {
@@ -521,7 +539,10 @@ export function createSyncServer(options: SyncServerOptions = {}): SyncServer {
 
       case 'CHAT_SEND': {
         if (!room) return error(client, 'not_in_room');
-        const result = room.chat(sanitiseChat(message.text), client.id);
+        // Strip control characters only; length is validated (not silently
+        // truncated) so an over-long message is answered with invalid_payload
+        // instead of being quietly accepted in shortened form.
+        const result = room.chat(stripControlCharacters(message.text), client.id);
         if (!result.ok) return error(client, result.code);
         broadcast(room.code, { type: 'CHAT', message: result.value });
         return;
@@ -658,7 +679,6 @@ export function createSyncServer(options: SyncServerOptions = {}): SyncServer {
         httpServer.off('error', reject);
         const address = httpServer.address();
         const port = typeof address === 'object' && address ? address.port : 0;
-        selfHost = `localhost:${port}`;
         bootPromise = (async () => {
           try {
             const db = await createDb({
