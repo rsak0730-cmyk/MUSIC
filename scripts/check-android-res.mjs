@@ -50,6 +50,20 @@ for (const file of walk(RES)) {
   }
 }
 
+// Two files that produce the same resource name in the same folder fail
+// resource merging with "Duplicate resources" — e.g. drawable/splash.png next to
+// drawable/splash.xml.
+for (const dir of readdirSync(RES)) {
+  const full = join(RES, dir);
+  if (!statSync(full).isDirectory()) continue;
+  const seen = new Map();
+  for (const file of readdirSync(full)) {
+    const base = file.replace(/\.(png|xml|webp|jpg)$/i, '');
+    if (seen.has(base)) problems.push(`${dir}: duplicate resource "${base}" (${seen.get(base)} and ${file})`);
+    seen.set(base, file);
+  }
+}
+
 if (problems.length) {
   console.error('check-android-res: invalid resource XML');
   for (const problem of problems) console.error('  ' + problem);

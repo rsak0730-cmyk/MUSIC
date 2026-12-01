@@ -227,7 +227,12 @@ for (const [name, scale] of Object.entries(DENSITIES)) {
 // Splash: portrait and landscape at a few densities.
 const SPLASH = { 'drawable-port-mdpi': [320, 480], 'drawable-port-hdpi': [480, 800], 'drawable-port-xhdpi': [720, 1280], 'drawable-port-xxhdpi': [960, 1600], 'drawable-port-xxxhdpi': [1280, 1920], 'drawable-land-mdpi': [480, 320], 'drawable-land-hdpi': [800, 480], 'drawable-land-xhdpi': [1280, 720], 'drawable-land-xxhdpi': [1600, 960], 'drawable-land-xxxhdpi': [1920, 1280] };
 for (const [dir, [w, h]] of Object.entries(SPLASH)) {
-  total += write(join(RES, dir, 'splash.png'), w, h, drawSplash(w, h));
+  total += write(join(RES, dir, 'splash_bg.png'), w, h, drawSplash(w, h));
 }
+
+// The pre-Android-12 layer-list needs one density-independent bitmap. Named
+// uniquely: a drawable/splash.png would collide with drawable/splash.xml and
+// fail resource merging with "Duplicate resources".
+total += write(join(RES, 'drawable/splash_image.png'), 1280, 1920, drawSplash(1280, 1920));
 
 console.log(`android-assets: wrote launcher icons and splash art (${(total / 1024).toFixed(1)} kB)`);

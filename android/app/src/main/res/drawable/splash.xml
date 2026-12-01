@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Pre-Android-12 splash: the gradient art, centred and scaled to cover. -->
+<!-- Pre-Android-12 launch background. The gradient art is its own resource
+     (splash_image) so this drawable and that bitmap never collide by name. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <bitmap android:gravity="fill" android:src="@drawable/splash_image" />
