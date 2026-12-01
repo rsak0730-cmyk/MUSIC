@@ -11,6 +11,7 @@
  */
 
 import { Icon, type IconName } from './Icon';
+import { GlassSurface } from '@/glass/GlassSurface';
 import type { RouteName } from '@/lib/router';
 
 export interface NavItem {
@@ -41,6 +42,7 @@ export function Nav({ active, onNavigate, roomPeers = 0, likeCount = 0 }: NavPro
   const index = Math.max(0, NAV_ITEMS.findIndex((item) => item.route === active));
 
   return (
+    <GlassSurface material="nav" layer={20}>
     <nav className="nav" aria-label="Main">
       <span className="nav__liquid" style={{ ['--nav-index' as string]: index }} aria-hidden="true" />
       {NAV_ITEMS.map((item) => {
@@ -71,5 +73,6 @@ export function Nav({ active, onNavigate, roomPeers = 0, likeCount = 0 }: NavPro
         );
       })}
     </nav>
+    </GlassSurface>
   );
 }

@@ -14,6 +14,12 @@ export interface Accent {
   a: string;
   b: string;
   c: string;
+  /**
+   * Linear-light RGB for the shader. The GLSL backdrop multiplies these
+   * directly, so it needs numbers — CSS strings cannot be uploaded to a
+   * uniform, and parsing oklch() back in the browser would be wasteful.
+   */
+  rgb: { a: [number, number, number]; b: [number, number, number]; c: [number, number, number] };
 }
 
 const cache = new Map<string, Accent | null>();
@@ -45,6 +51,19 @@ const toOklch = (r: number, g: number, b: number, lightness = 0.7): string => {
   const light = Math.min(0.86, Math.max(lightness, L * 0.9 + 0.15));
   return `oklch(${light.toFixed(3)} ${c.toFixed(3)} ${((hue + 360) % 360).toFixed(1)})`;
 };
+
+/**
+ * sRGB bytes -> linear-light floats, normalised so a full-strength accent lands
+ * around 1.0. The shader multiplies these by per-bloom gain; feeding raw sRGB
+ * would make the backdrop muddy.
+ */
+function toLinear(rgb: readonly [number, number, number]): [number, number, number] {
+  const lin = (v: number): number => {
+    const n = v / 255;
+    return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+  };
+  return [lin(rgb[0]), lin(rgb[1]), lin(rgb[2])];
+}
 
 export async function extractAccent(url: string | null | undefined): Promise<Accent | null> {
   if (!url) return null;
@@ -93,10 +112,14 @@ export async function extractAccent(url: string | null | undefined): Promise<Acc
           n++;
         }
         if (n === 0) return resolve(null);
+        const a1 = [r1 / n, g1 / n, b1 / n] as const;
+        const b1v = [r2 / Math.max(1, n) || r1 / n, g2 / Math.max(1, n) || g1 / n, b2 / Math.max(1, n) || b1 / n] as const;
+        const c1 = [(r1 + r2) / (n + 1), (g1 + g2) / (n + 1), (b1 + b2) / (n + 1)] as const;
         const accent: Accent = {
-          a: toOklch(r1 / n, g1 / n, b1 / n, 0.62),
-          b: toOklch(r2 / Math.max(1, n) || r1 / n, g2 / Math.max(1, n) || g1 / n, b2 / Math.max(1, n) || b1 / n, 0.78),
-          c: toOklch((r1 + r2) / (n + 1), (g1 + g2) / (n + 1), (b1 + b2) / (n + 1), 0.5),
+          a: toOklch(a1[0], a1[1], a1[2], 0.62),
+          b: toOklch(b1v[0], b1v[1], b1v[2], 0.78),
+          c: toOklch(c1[0], c1[1], c1[2], 0.5),
+          rgb: { a: toLinear(a1), b: toLinear(b1v), c: toLinear(c1) },
         };
         resolve(accent);
       } catch {

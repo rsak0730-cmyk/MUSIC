@@ -12,6 +12,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Icon } from '@/components/Icon';
 import { Artwork, formatDuration } from '@/components/Track';
 import { Slider } from '@/components/primitives';
+import { GlassSurface } from '@/glass/GlassSurface';
 import { currentTrack, usePlayer } from '@/store/player';
 import type { PlayerBridgeApi } from '@/hooks/usePlayerBridge';
 import type { PlaylistDto } from '@/lib/api';
@@ -79,6 +80,7 @@ export function PlayerView(props: PlayerViewProps): React.JSX.Element | null {
             }}
           />
 
+          <GlassSurface material="dialog" layer={60}>
           <motion.section
             className="player__surface"
             layoutId="player-surface"
@@ -104,6 +106,7 @@ export function PlayerView(props: PlayerViewProps): React.JSX.Element | null {
             </header>
 
             {addOpen && (
+              <GlassSurface material="menu" layer={70}>
               <motion.div
                 className="player__addmenu"
                 initial={{ opacity: 0, y: -8, scale: 0.98 }}
@@ -131,6 +134,7 @@ export function PlayerView(props: PlayerViewProps): React.JSX.Element | null {
                   ))
                 )}
               </motion.div>
+              </GlassSurface>
             )}
 
             <div className="player__stage">
@@ -301,6 +305,7 @@ export function PlayerView(props: PlayerViewProps): React.JSX.Element | null {
               )}
             </div>
           </motion.section>
+          </GlassSurface>
         </motion.div>
       )}
     </AnimatePresence>
@@ -321,6 +326,7 @@ export function MiniPlayer({ onOpen, bridge, roomPeers }: MiniPlayerProps): Reac
   const progress = state.durationMs > 0 ? (state.positionMs / state.durationMs) * 100 : 0;
 
   return (
+    <GlassSurface material="player" layer={30}>
     <motion.div className="mini" layoutId="player-surface" transition={{ type: 'spring', stiffness: 320, damping: 34 }}>
       <button type="button" className="mini__open" onClick={onOpen} aria-label={`Open player: ${track.title}`}>
         <span className="mini__art">
@@ -360,5 +366,6 @@ export function MiniPlayer({ onOpen, bridge, roomPeers }: MiniPlayerProps): Reac
         hidden
       />
     </motion.div>
+    </GlassSurface>
   );
 }

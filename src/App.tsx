@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { GlassDefs } from '@/components/GlassDefs';
+import { GlassProvider } from '@/glass/GlassProvider';
 import { Stage } from '@/components/Stage';
 import { Nav } from '@/components/Nav';
 import { AuthSheet } from '@/components/AuthSheet';
@@ -106,7 +107,13 @@ function Shell(): React.JSX.Element {
     document.documentElement.dataset.motion = settings.motion;
   }, [settings]);
 
-  useMaterialSettings({ glass: settings.glass, palette: settings.palette, accent: bridge.accent?.a ?? null });
+  useMaterialSettings({
+    glass: settings.glass,
+    palette: settings.palette,
+    motion: settings.motion,
+    accent: bridge.accent?.a ?? null,
+    accentRgb: bridge.accent?.rgb ?? null,
+  });
   useSpecularTracking(settings.glass !== 'off' && settings.motion === 'full');
 
   const patchSettings = useCallback((patch: Partial<Settings>) => {
@@ -596,9 +603,20 @@ function Shell(): React.JSX.Element {
 }
 
 export function App(): React.JSX.Element {
+  // The renderer wraps everything: one WebGL context for the whole app, sitting
+  // under the DOM. Adding it here (rather than inside Shell) keeps player state
+  // out of the renderer's dependency graph.
+  // The OS preference is read here rather than inside Shell so the renderer can
+  // be created with the right motion policy from its very first frame.
+  const prefersReduced = typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
   return (
-    <PlayerProvider>
-      <Shell />
-    </PlayerProvider>
+    <GlassProvider reducedMotion={prefersReduced}>
+      <PlayerProvider>
+        <Shell />
+      </PlayerProvider>
+    </GlassProvider>
   );
 }

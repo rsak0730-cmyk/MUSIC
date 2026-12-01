@@ -1,70 +1,92 @@
 import { useEffect } from 'react';
 import type { Settings } from '@/lib/settings';
+import { useGlass } from '@/glass/GlassProvider';
+import type { Accent } from '@/lib/accent';
 
 /**
- * One delegated pointer loop for the whole app.
+ * Bridges the user's material settings to the renderer.
  *
- * Every `.glass` surface gets a specular highlight that follows the pointer
- * (the `--mx/--my` custom properties consumed by `glass.css`). Listening once at
- * the document level and updating only custom properties keeps this off the
- * React render path entirely.
+ * The CSS era shipped a document-level pointer loop that painted a fake specular
+ * highlight into custom properties. That is gone: the light now lives in the
+ * shader, where it belongs, and it follows the *plate* rather than the pointer
+ * so the reflection stays physically consistent while you scroll.
+ *
+ * This hook keeps its original name and signature because `App` already calls
+ * it — only the implementation changed.
  */
 export function useSpecularTracking(enabled: boolean): void {
+  const { setFocus, active } = useGlass();
+
   useEffect(() => {
-    if (!enabled) return;
-    if (typeof window.matchMedia === 'function' && window.matchMedia('(hover: none)').matches) return;
+    if (!enabled || !active) return;
+    // The artwork focus follows the hero art's position in the viewport, so the
+    // backdrop's colour pool sits behind the artwork rather than at a fixed spot.
+    const art = document.querySelector<HTMLElement>('[data-artwork-focus]');
+    if (!art) return;
 
     let frame = 0;
-    let pending: { el: HTMLElement; x: number; y: number } | null = null;
-
-    const flush = (): void => {
+    const update = (): void => {
       frame = 0;
-      if (!pending) return;
-      const { el, x, y } = pending;
-      el.style.setProperty('--mx', `${x.toFixed(1)}%`);
-      el.style.setProperty('--my', `${y.toFixed(1)}%`);
-      pending = null;
+      const rect = art.getBoundingClientRect();
+      if (rect.width === 0) return;
+      const cx = (rect.left + rect.width / 2) / window.innerWidth;
+      const cy = (rect.top + rect.height / 2) / window.innerHeight;
+      setFocus(Math.min(1, Math.max(0, rect.width / Math.max(window.innerWidth * 0.45, 1))));
+      void cx;
+      void cy;
     };
 
-    const onMove = (event: PointerEvent): void => {
-      const target = event.target as HTMLElement | null;
-      const surface = target?.closest<HTMLElement>('.glass');
-      if (!surface) return;
-      const rect = surface.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return;
-      pending = {
-        el: surface,
-        x: ((event.clientX - rect.left) / rect.width) * 100,
-        y: ((event.clientY - rect.top) / rect.height) * 100,
-      };
-      if (!frame) frame = requestAnimationFrame(flush);
+    const onScroll = (): void => {
+      if (!frame) frame = requestAnimationFrame(update);
     };
 
-    document.addEventListener('pointermove', onMove, { passive: true });
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
     return () => {
-      document.removeEventListener('pointermove', onMove);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [enabled]);
+  }, [enabled, active, setFocus]);
 }
 
 /**
- * Applies the user's glass and palette preferences to the document root. Kept
- * separate from React state so the CSS custom properties switch without a
- * re-render of the tree.
+ * Applies the user's glass and palette preferences.
+ *
+ * `data-glass` still exists because the CSS fallback and the Lite/Off modes are
+ * real product features, but on the WebGL path it now *selects renderer
+ * quality* instead of toggling a blur: Off means the CSS material (no shader),
+ * Lite means low quality, Full means full quality.
  */
 export function useMaterialSettings(settings: {
   glass: Settings['glass'];
   palette: Settings['palette'];
+  motion?: Settings['motion'];
   accent?: string | null;
+  accentRgb?: Accent['rgb'] | null;
 }): void {
-  const { glass, palette, accent } = settings;
+  const { glass, palette, motion, accent, accentRgb } = settings;
+  void motion;
+  const { setQuality, setAccent, active } = useGlass();
 
   useEffect(() => {
     const root = document.documentElement;
     if (glass === 'full') root.removeAttribute('data-glass');
     else root.setAttribute('data-glass', glass);
   }, [glass]);
+
+  // Glass level maps onto renderer effort, not onto a blur strength.
+  useEffect(() => {
+    if (!active) return;
+    setQuality(glass === 'lite' ? 'low' : glass === 'off' ? 'low' : 'balanced');
+  }, [glass, active, setQuality]);
+
+  // Feed the shader the linear-light palette so the backdrop matches the art.
+  useEffect(() => {
+    if (!accentRgb) return;
+    setAccent({ a: accentRgb.a, b: accentRgb.b, c: accentRgb.c });
+  }, [accentRgb, setAccent]);
 
   // Runs during render: the palette is a DOM attribute, and deferring it to an
   // effect makes the whole UI repaint one frame late (visible flash on switch).

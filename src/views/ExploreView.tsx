@@ -8,6 +8,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { GlassSurface } from '@/glass/GlassSurface';
 import { Icon } from '@/components/Icon';
 import { Shelf, TrackRow } from '@/components/Track';
 import { Notice, Skeleton, StatePanel } from '@/components/States';
@@ -148,9 +149,10 @@ export function ExploreView(props: ExploreViewProps): React.JSX.Element {
         </div>
       </header>
 
+      <GlassSurface material="search" layer={15}>
       <form
         className="searchbar glass"
-        data-tier="panel"
+        data-material="search"
         onSubmit={(event) => {
           event.preventDefault();
           void runSearch(query);
@@ -187,6 +189,7 @@ export function ExploreView(props: ExploreViewProps): React.JSX.Element {
           Search
         </GlassButton>
       </form>
+      </GlassSurface>
 
       {suggestions.length > 0 && status !== 'loading' && (
         <div className="suggest" role="listbox" aria-label="Suggestions">

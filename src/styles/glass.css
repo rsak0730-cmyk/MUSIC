@@ -1,108 +1,115 @@
 /* ============================================================================
    SyncBeat — the glass material
-   Four layers, one primitive. Technique adopted from archisvaze/liquid-glass
-   (MIT): an SVG feDisplacementMap bezel fed by a radial feImage map, composited
-   under backdrop-filter. Chromium refracts through the backdrop; Safari and
-   Firefox get the identical tint/edge/sheen stack without the bevel, which is
-   the documented graceful degradation, not a fallback that looks broken.
+
+   Two renderers, one material library (src/glass/materials.ts):
+
+   A. WebGL renderer (primary)
+      Real refraction. `src/glass/GlassEngine.ts` draws each plate twice — the
+      refracted backdrop under the DOM, the glass body over it — so background
+      content genuinely bends through the surface. While that is live,
+      `html[data-glass-renderer='webgl']` is set and the CSS material *stands
+      down*: no backdrop-filter, no fake sheen. The element only contributes
+      geometry and the thin rim that helps the shader edge read as a hard
+      surface. Anything else would double-expose the material.
+
+   B. CSS fallback
+      No WebGL2 (older Android WebViews, blocked GPU, Off mode in settings).
+      A restrained frost — deliberately *not* a heavy blur, because "generic
+      frosted plastic" is the exact thing this design rejects. It reads as
+      tinted glass with a lit rim: it is honest about being a fallback, and it
+      keeps the interface usable rather than pretending.
+
+   The rule that governs both: glass is for controls and navigation. Content —
+   artwork, track rows, headings — never sits inside a pane of glass.
    ========================================================================== */
 
 .glass {
   position: relative;
   isolation: isolate;
-  border-radius: var(--glass-radius);
-  background:
-    linear-gradient(180deg, oklch(1 0 0 / 0.1), oklch(1 0 0 / 0.02) 42%),
-    var(--glass-tint);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
-  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-sheen), inset 0 -1px 0 var(--glass-inner);
-  border: 1px solid var(--glass-edge-soft);
+  border-radius: var(--glass-radius, var(--r-xl));
   color: var(--text-1);
-  contain: paint;
+  border: 1px solid var(--glass-edge-soft);
+  box-shadow: var(--glass-shadow);
 }
 
-/* Layer 2 — the refracting bevel. Only applied where the engine supports a
-   filter function inside backdrop-filter (Chromium). The element stays fully
-   usable without it. */
-@supports (backdrop-filter: url(#lg-bevel)) {
-  .glass[data-refract='true'] {
-    -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.55)) saturate(var(--glass-sat))
-      url(#lg-bevel);
-    backdrop-filter: blur(calc(var(--glass-blur) * 0.55)) saturate(var(--glass-sat)) url(#lg-bevel);
-  }
+/* ---------------------------------------------------------------- A. WebGL */
+
+/* The shader paints the body; the DOM keeps a whisper of rim definition so the
+   plate has a hard boundary against dark artwork. No blur, no gradient wash. */
+:where(html[data-glass-renderer='webgl']) .glass[data-glass-active='true'] {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-color: oklch(1 0 0 / 0.1);
+  box-shadow: var(--glass-shadow);
 }
 
-/* Layer 3 — specular sheen + pointer-tracked highlight */
-.glass::before,
-.glass::after {
+/* Surfaces over the plate must stay above the over-DOM pass. */
+:where(html[data-glass-renderer='webgl']) .glass[data-glass-active='true'] > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ------------------------------------------------------------- B. fallback */
+
+/* Tinted, lit, barely blurred. Not `blur(28px)` — that is the rejected look. */
+:where(html[data-glass-renderer='css']) .glass,
+:where(html:not([data-glass-renderer])) .glass {
+  background:
+    linear-gradient(180deg, oklch(1 0 0 / 0.07), oklch(1 0 0 / 0.015) 46%),
+    var(--glass-tint);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 10px)) saturate(1.4) brightness(1.04);
+  backdrop-filter: blur(var(--glass-blur, 10px)) saturate(1.4) brightness(1.04);
+  box-shadow:
+    var(--glass-shadow),
+    inset 0 1px 0 oklch(1 0 0 / 0.16),
+    inset 0 0 0 1px oklch(1 0 0 / 0.04);
+}
+
+/* A single soft highlight, positioned once — replaces the pointer-tracked
+   sheen, which cost a document-level listener to fake what the shader now does
+   for real. */
+:where(html[data-glass-renderer='css']) .glass::before,
+:where(html:not([data-glass-renderer])) .glass::before {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
   z-index: -1;
+  background: linear-gradient(
+    150deg,
+    oklch(1 0 0 / 0.16) 0%,
+    oklch(1 0 0 / 0.03) 20%,
+    oklch(1 0 0 / 0) 46%,
+    oklch(1 0 0 / 0.02) 80%,
+    oklch(1 0 0 / 0.1) 100%
+  );
 }
 
-.glass::before {
-  background:
-    radial-gradient(
-      120px 90px at var(--mx, 20%) var(--my, 0%),
-      oklch(1 0 0 / 0.28),
-      oklch(1 0 0 / 0) 70%
-    ),
-    linear-gradient(160deg, oklch(1 0 0 / 0.12), oklch(1 0 0 / 0) 38%);
-  opacity: var(--sheen, 0.9);
-  transition: opacity var(--t-med) var(--ease-out);
-}
+/* ------------------------------------------------------------- materials */
 
-.glass::after {
-  box-shadow:
-    inset 0 0 0 1px oklch(1 0 0 / 0.16),
-    inset 0 -10px 24px -18px oklch(1 0 0 / 0.5);
-  mix-blend-mode: plus-lighter;
-  opacity: 0.75;
-}
+/* Fallback thickness per material, mirroring materials.ts. The WebGL path gets
+   these numbers from the shader uniforms instead. */
+.glass[data-material='nav']      { --glass-radius: 28px; --glass-blur: 8px; }
+.glass[data-material='player']   { --glass-radius: 34px; --glass-blur: 14px; }
+.glass[data-material='controls'] { --glass-radius: var(--r-pill); --glass-blur: 6px; }
+.glass[data-material='search']   { --glass-radius: var(--r-pill); --glass-blur: 8px; }
+.glass[data-material='menu']     { --glass-radius: 22px; --glass-blur: 12px; }
+.glass[data-material='dialog']   { --glass-radius: 30px; --glass-blur: 16px; }
 
-/* Layer 4 — edge highlight that turns with the light source */
-.glass[data-edge='lit'] {
-  background-image:
-    linear-gradient(
-      145deg,
-      oklch(1 0 0 / 0.22) 0%,
-      oklch(1 0 0 / 0.04) 22%,
-      oklch(1 0 0 / 0) 48%,
-      oklch(1 0 0 / 0.03) 78%,
-      oklch(1 0 0 / 0.16) 100%
-    ),
-    linear-gradient(180deg, oklch(1 0 0 / 0.08), oklch(1 0 0 / 0) 40%),
-    var(--glass-tint);
-}
+/* Legacy tier attributes remain valid for surfaces not yet migrated to
+   data-material; they collapse onto the nearest material above. */
+.glass[data-tier='hero']  { --glass-radius: var(--r-xl); --glass-blur: 14px; }
+.glass[data-tier='dock']  { --glass-radius: var(--r-pill); --glass-blur: 12px; }
+.glass[data-tier='panel'] { --glass-blur: 10px; }
+.glass[data-tier='chip']  { --glass-radius: var(--r-pill); --glass-blur: 6px; }
 
-/* Weight tiers — budget: <= 12 glass surfaces on screen, this keeps that cheap */
-.glass[data-tier='hero'] {
-  --glass-blur: 28px;
-  --glass-radius: var(--r-xl);
-  background-color: oklch(0.4 0.04 265 / 0.1);
-}
+/* --------------------------------------------------------- interaction */
 
-.glass[data-tier='panel'] {
-  --glass-blur: 20px;
-}
-
-.glass[data-tier='dock'] {
-  --glass-blur: 24px;
-  --glass-radius: var(--r-pill);
-  background-color: var(--glass-tint-strong);
-}
-
-.glass[data-tier='chip'] {
-  --glass-blur: 12px;
-  --glass-radius: var(--r-pill);
-  background-color: oklch(1 0 0 / 0.06);
-}
-
-/* Press / hover feedback shared by every interactive glass surface */
+/* Press and hover change *geometry*, not paint: real glass dents and the
+   highlight travels. The shader reads the same 0.985 scale, so the refraction
+   moves with it. */
 .glass[data-interactive='true'] {
   cursor: pointer;
   transition:
@@ -117,9 +124,7 @@
     border-color: var(--glass-edge);
     box-shadow:
       var(--glass-shadow),
-      inset 0 1px 0 oklch(1 0 0 / 0.28),
-      0 0 0 1px oklch(1 0 0 / 0.06);
-    --sheen: 1;
+      inset 0 1px 0 oklch(1 0 0 / 0.22);
   }
 }
 
@@ -127,7 +132,10 @@
   --press-scale: 0.985;
 }
 
-/* Inner wells (inputs, video stage, list container) */
+/* ------------------------------------------------------------ primitives */
+
+/* Inner wells (inputs, the video stage, list containers). Deliberately dark and
+   un-refracted: a well is a recess in the surface, not another pane. */
 .glass-well {
   border-radius: var(--r-md);
   background: linear-gradient(180deg, oklch(0 0 0 / 0.34), oklch(0 0 0 / 0.18));
@@ -137,14 +145,132 @@
   border: 1px solid oklch(1 0 0 / 0.07);
 }
 
-/* Focus ring that reads on glass */
+/* Focus ring that reads on glass and on artwork alike. */
 :where(button, a, input, [tabindex]):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
   border-radius: inherit;
 }
 
-/* Utility: a soft accent wash used behind the equaliser and play button */
+/* The renderer's canvas: pinned under the DOM, never interactive. When it is
+   live it also *is* the background, so the DOM stage steps aside and every
+   opaque surface in the app is made transparent so the refracted light shows
+   through. Nothing else in the app is allowed to paint over it. */
+.glass-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: var(--z-stage);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 600ms var(--ease-out);
+}
+
+.glass-canvas[data-active] {
+  opacity: 1;
+}
+
+/* The canvas owns the backdrop now — retire the duplicate CSS aurora. */
+:where(html[data-glass-renderer='webgl']) .stage {
+  opacity: 0;
+  transition: opacity 600ms var(--ease-out);
+}
+
+/* Let the light through: the app surfaces stop painting their own background. */
+:where(html[data-glass-renderer='webgl']) body,
+:where(html[data-glass-renderer='webgl']) .app,
+:where(html[data-glass-renderer='webgl']) .main,
+:where(html[data-glass-renderer='webgl']) .sidebar {
+  background: transparent;
+}
+
+:where(html[data-glass-renderer='webgl']) .sidebar {
+  border-right-color: oklch(1 0 0 / 0.06);
+}
+
+/* Utility: a soft accent wash used behind the equaliser and play button. */
 .accent-glow {
   box-shadow: 0 0 0 1px oklch(1 0 0 / 0.14), 0 10px 40px -10px var(--accent-glow);
+}
+
+/* --------------------------------------------------------------- safety */
+
+/* Reduced motion: the shader freezes time, and the CSS material stops
+   transitioning. Neither removes the material itself — glass does not become
+   plastic just because animation is off. */
+@media (prefers-reduced-motion: reduce) {
+  .glass,
+  .glass[data-interactive='true'] {
+    transition: none !important;
+  }
+}
+
+/* Forced colours: drop the material entirely for legibility. */
+@media (forced-colors: active) {
+  .glass,
+  .glass::before {
+    background: Canvas;
+    border: 1px solid CanvasText;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/* ============================================================================
+   Retiring the blur era
+   ============================================================================
+   Every heavy backdrop-filter in the app is switched off once the shader is
+   live. This is the core of the correction: a 34px blur is a *frosted* pane,
+   and no amount of tint will make it read as glass. The shader handles the
+   material; the DOM keeps only what the shader cannot do — a 1px rim, the
+   composited shadow, and the layout.
+
+   Each rule below keeps a faint tint so text keeps its contrast, but drops the
+   blur entirely and hands the surface to its registered plate.
+*/
+:where(html[data-glass-renderer='webgl']) .sidebar,
+:where(html[data-glass-renderer='webgl']) .mini,
+:where(html[data-glass-renderer='webgl']) .player__surface,
+:where(html[data-glass-renderer='webgl']) .player__addmenu,
+:where(html[data-glass-renderer='webgl']) .sheet,
+:where(html[data-glass-renderer='webgl']) .toast,
+:where(html[data-glass-renderer='webgl']) .artwork__badge,
+:where(html[data-glass-renderer='webgl']) .tcard__like,
+:where(html[data-glass-renderer='webgl']) .searchbar,
+:where(html[data-glass-renderer='webgl']) .menu {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Dialogs and sheets are the one place a real optical pane must admit it is a
+   modal: enough body to read long text over busy artwork. The shader supplies
+   the tint; this keeps a floor under contrast for WCAG AA on the darkest art. */
+:where(html[data-glass-renderer='webgl']) .sheet,
+:where(html[data-glass-renderer='webgl']) .player__surface {
+  background-color: oklch(0.12 0.02 270 / 0.35);
+}
+
+/* Toasts live above everything and are transient; they keep a solid-ish body so
+   a message is never lost against a bright cover. */
+:where(html[data-glass-renderer='webgl']) .toast {
+  background-color: oklch(0.14 0.02 270 / 0.72);
+}
+
+/* In-app "reduced" motion: the shader freezes its clock (the engine reads this
+   attribute through CSS only to avoid a React round-trip), and CSS transitions
+   stop. The material itself is untouched — a still pane of glass is still
+   glass. */
+:where(html[data-motion='reduced']) .glass,
+:where(html[data-motion='reduced']) .glass::before {
+  transition: none;
+}
+
+/* Lite mode: fewer plates survive. Two CSS rules can halve fill-rate on devices
+   that are struggling, and the engine's watchdog does the rest. */
+:where(html[data-glass='lite']) .tcard__like,
+:where(html[data-glass='lite']) .artwork__badge {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: oklch(0.12 0.02 270 / 0.9);
 }

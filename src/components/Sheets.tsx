@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Icon } from './Icon';
 import { Field, GlassButton } from './primitives';
+import { GlassSurface } from '@/glass/GlassSurface';
 import type { SearchResult, SearchError } from '@/lib/youtube';
 import type { Settings } from '@/lib/settings';
 
@@ -59,6 +60,7 @@ export function Sheet({ title, lede, onClose, children }: SheetProps): React.JSX
 
   return (
     <div className="sheet-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <GlassSurface material="dialog" layer={60}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label={title} ref={ref}>
         <div className="sheet__head">
           <div>
@@ -71,6 +73,7 @@ export function Sheet({ title, lede, onClose, children }: SheetProps): React.JSX
         </div>
         {children}
       </div>
+      </GlassSurface>
     </div>
   );
 }
