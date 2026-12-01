@@ -12,7 +12,13 @@ export interface Settings {
   motion: 'full' | 'reduced';
   haptics: boolean;
   serverUrl: string | null;
-  youtubeKey: string | null;
+  /**
+   * Formerly a client-side YouTube key. Keys are server-only now (validated by
+   * the brief), so this field is retained purely to *detect and discard* any key
+   * left in a returning user's localStorage.
+   */
+  youtubeKey?: string | null;
+  autoplay: boolean;
   volume: number;
   recentRooms: { code: string; at: number }[];
 }
@@ -26,7 +32,7 @@ export const DEFAULT_SETTINGS: Settings = {
   motion: 'full',
   haptics: true,
   serverUrl: null,
-  youtubeKey: null,
+  autoplay: true,
   volume: 0.8,
   recentRooms: [],
 };
@@ -46,7 +52,10 @@ function sanitise(raw: unknown): Settings {
   if (input.motion === 'full' || input.motion === 'reduced') out.motion = input.motion;
   if (typeof input.haptics === 'boolean') out.haptics = input.haptics;
   if (typeof input.serverUrl === 'string' && /^wss?:\/\//.test(input.serverUrl)) out.serverUrl = input.serverUrl;
-  if (typeof input.youtubeKey === 'string' && input.youtubeKey.length <= 80) out.youtubeKey = input.youtubeKey;
+  // A key stored by an older build is dropped on read, never re-saved and never
+  // sent anywhere. Search now happens server-side.
+  if ('youtubeKey' in input) delete out.youtubeKey;
+  if (typeof input.autoplay === 'boolean') out.autoplay = input.autoplay;
   if (inRange(input.volume, 0, 1)) out.volume = input.volume;
   if (Array.isArray(input.recentRooms)) {
     out.recentRooms = input.recentRooms

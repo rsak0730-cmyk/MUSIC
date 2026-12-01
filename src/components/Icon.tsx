@@ -34,7 +34,27 @@ export type IconName =
   | 'arrow-left'
   | 'drag'
   | 'trash'
-  | 'external';
+  | 'external'
+  | 'home'
+  | 'compass'
+  | 'library'
+  | 'radio'
+  | 'layers'
+  | 'shuffle'
+  | 'repeat'
+  | 'repeatOne'
+  | 'chevronDown'
+  | 'chevronRight'
+  | 'more'
+  | 'share'
+  | 'clock'
+  | 'user'
+  | 'logout'
+  | 'wifiOff'
+  | 'info'
+  | 'list'
+  | 'download'
+  | 'arrow-up-right';
 
 const paths: Record<IconName, React.JSX.Element> = {
   play: <path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none" />,
@@ -158,6 +178,124 @@ const paths: Record<IconName, React.JSX.Element> = {
       <path d="M18 14v4.5A1.5 1.5 0 0 1 16.5 20h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10" />
     </>
   ),
+  home: (
+    <>
+      <path d="M4 10.5 12 4l8 6.5" />
+      <path d="M6.5 10v9.5h11V10" />
+    </>
+  ),
+  compass: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="m15.5 8.5-2 5-5 2 2-5z" fill="currentColor" stroke="none" />
+    </>
+  ),
+  library: (
+    <>
+      <path d="M5 4.5v15M9.5 4.5v15" />
+      <path d="m14 5.2 4.6 13.6" />
+    </>
+  ),
+  radio: (
+    <>
+      <circle cx="12" cy="13" r="2.6" />
+      <path d="M7.8 8.8a6 6 0 0 0 0 8.4M16.2 8.8a6 6 0 0 1 0 8.4" />
+      <path d="M4.6 5.6a10.5 10.5 0 0 0 0 14.8M19.4 5.6a10.5 10.5 0 0 1 0 14.8" opacity=".55" />
+    </>
+  ),
+  layers: (
+    <>
+      <path d="m12 3.5 8 4.5-8 4.5-8-4.5z" />
+      <path d="m4 12.5 8 4.5 8-4.5" />
+      <path d="m4 16.5 8 4.5 8-4.5" opacity=".5" />
+    </>
+  ),
+  shuffle: (
+    <>
+      <path d="M4 7h3.5c4.5 0 6 10 10.5 10H20" />
+      <path d="M17.5 4.5 20 7l-2.5 2.5" />
+      <path d="M4 17h3.5c1.8 0 3-1.6 4.2-3.6" />
+      <path d="M17.5 14.5 20 17l-2.5 2.5" />
+    </>
+  ),
+  repeat: (
+    <>
+      <path d="M7 4.5h10a3 3 0 0 1 3 3v6" />
+      <path d="M17 19.5H7a3 3 0 0 1-3-3v-6" />
+      <path d="m14.5 2 2.5 2.5-2.5 2.5M9.5 22 7 19.5 9.5 17" />
+    </>
+  ),
+  repeatOne: (
+    <>
+      <path d="M7 4.5h10a3 3 0 0 1 3 3v6" />
+      <path d="M17 19.5H7a3 3 0 0 1-3-3v-6" />
+      <path d="m14.5 2 2.5 2.5-2.5 2.5M9.5 22 7 19.5 9.5 17" />
+      <path d="M11.5 10.5 12.5 9.5v5" strokeWidth="1.5" />
+    </>
+  ),
+  chevronDown: <path d="m6.5 9.5 5.5 5.5 5.5-5.5" />,
+  chevronRight: <path d="m9.5 6.5 5.5 5.5-5.5 5.5" />,
+  more: (
+    <>
+      <circle cx="6" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    </>
+  ),
+  share: (
+    <>
+      <circle cx="17.5" cy="6" r="2.5" />
+      <circle cx="6.5" cy="12" r="2.5" />
+      <circle cx="17.5" cy="18" r="2.5" />
+      <path d="m8.7 10.7 6.6-3.4M8.7 13.3l6.6 3.4" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </>
+  ),
+  user: (
+    <>
+      <circle cx="12" cy="8.5" r="3.8" />
+      <path d="M5 20c1.2-3.4 3.9-5 7-5s5.8 1.6 7 5" />
+    </>
+  ),
+  logout: (
+    <>
+      <path d="M14.5 5.5H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h7.5" />
+      <path d="M17 8.5 20.5 12 17 15.5M10.5 12h9.5" />
+    </>
+  ),
+  wifiOff: (
+    <>
+      <path d="m3.5 3.5 17 17" />
+      <path d="M8.5 14.5a5 5 0 0 1 5.2-1.1M5.2 10.9a10 10 0 0 1 4-2.1M14.3 8a10 10 0 0 1 4.5 2.9" />
+      <circle cx="12" cy="18.5" r="1.1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  info: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 11v5.5M12 7.8v.6" />
+    </>
+  ),
+  list: (
+    <>
+      <path d="M9 6.5h11M9 12h11M9 17.5h11" />
+      <circle cx="4.6" cy="6.5" r="1.1" fill="currentColor" stroke="none" />
+      <circle cx="4.6" cy="12" r="1.1" fill="currentColor" stroke="none" />
+      <circle cx="4.6" cy="17.5" r="1.1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  download: (
+    <>
+      <path d="M12 4v10.5M8 11l4 4 4-4" />
+      <path d="M5 19.5h14" />
+    </>
+  ),
+  'arrow-up-right': <path d="M7 17 17 7M9 7h8v8" />,
 };
 
 export interface IconProps {

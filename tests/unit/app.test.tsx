@@ -1,17 +1,38 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { App } from '@/App';
-import { GlassButton, Slider, Field } from '@/components/primitives';
-import { Home } from '@/components/Home';
-import { Transport } from '@/components/Transport';
+/**
+ * Application shell integration tests.
+ *
+ * These render the real App with a fake fetch + fake WebSocket, so they cover
+ * the routing, auth-aware states, library wiring and player store behaviour
+ * that the sections depend on. They do not hit YouTube or a real database —
+ * those are covered by tests/server/* against real Postgres.
+ */
 
-/* --------------------------------------------------------------- fixtures */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+import { App } from '@/App';
+import { playerReducer, INITIAL_PLAYER, nextIndex, prevIndex, currentTrack, shuffled } from '@/store/player';
+import type { TrackDto } from '@/lib/api';
+
+/* ---------------------------------------------------------------- fixtures */
+
+const track = (id: string, overrides: Partial<TrackDto> = {}): TrackDto => ({
+  id: `trk_${id}`,
+  provider: 'youtube',
+  providerTrackId: id,
+  title: `Song ${id}`,
+  artist: `Artist ${id}`,
+  album: null,
+  thumbnail: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+  durationMs: 180000,
+  embeddable: true,
+  ...overrides,
+});
 
 class FakeSocket {
   static instances: FakeSocket[] = [];
   static OPEN = 1;
-  readonly url: string;
   readyState = 0;
   sent: string[] = [];
   onopen: (() => void) | null = null;
@@ -19,291 +40,369 @@ class FakeSocket {
   onclose: (() => void) | null = null;
   onerror: (() => void) | null = null;
 
-  constructor(url: string) {
-    this.url = url;
+  constructor(public url: string) {
     FakeSocket.instances.push(this);
-    // Real sockets open asynchronously after the caller has attached handlers.
     setTimeout(() => {
       if (this.readyState !== 0) return;
       this.readyState = FakeSocket.OPEN;
       this.onopen?.();
-      this.receive({ type: 'WELCOME', clientId: 'u_test', serverTime: Date.now(), protocol: 2 });
+      this.receive({ type: 'WELCOME', clientId: 'u_test', serverTime: Date.now(), protocol: 3 });
     }, 0);
   }
-  send(raw: string) {
-    this.sent.push(raw);
+
+  send(data: string): void {
+    this.sent.push(data);
   }
-  close() {
+  close(): void {
     this.readyState = 3;
+    this.onclose?.();
   }
-  receive(message: unknown) {
+  receive(message: unknown): void {
     this.onmessage?.({ data: JSON.stringify(message) });
-  }
-  /** Fire the frame the server would send with a room snapshot. */
-  static flush(socket: FakeSocket, message: unknown) {
-    socket.receive(message);
-    return new Promise((resolve) => setTimeout(resolve, 0));
-  }
-  static reset() {
-    FakeSocket.instances = [];
   }
 }
 
+const health = { ok: true, db: 'pglite', rooms: 0, peers: 0, searchConfigured: false, uptimeMs: 1000 };
+const providerReport = {
+  providers: {
+    youtube: {
+      playback: 'iframe',
+      backgroundAudio: false,
+      offline: false,
+      adFree: false,
+      seek: true,
+      rate: false,
+      volume: true,
+      lyrics: false,
+    },
+  },
+  lyrics: { available: false, reason: 'No licensed lyrics source is configured.' },
+};
+
+let likedTracks: TrackDto[] = [];
+let playlists: { id: string; title: string; description: string; isPublic: boolean; coverUrl: null; createdAt: number; updatedAt: number; trackCount: number }[] = [];
+let meResponse: unknown = { user: null };
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+}
+
+function installFetch(): void {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const method = (init?.method ?? 'GET').toUpperCase();
+
+      if (url.includes('/api/health')) return json(health);
+      if (url.includes('/api/config')) return json({ protocol: 3, searchConfigured: false, lyricsAvailable: false });
+      if (url.includes('/api/providers')) return json(providerReport);
+      if (url.includes('/api/me/preferences')) return json({ preferences: { palette: 'aurora', glass: 'full', reducedMotion: false, volume: 0.8, autoplay: true, dataSaver: false } });
+      if (url.includes('/api/auth/logout')) return json({ ok: true });
+      if (url.includes('/api/me') && method === 'PATCH') return json({ user: { id: 'u1', displayName: 'Aarav', email: 'a@b.co', avatarHue: 200, isGuest: false } });
+      if (url.includes('/api/me')) return json(meResponse);
+
+      if (url.includes('/api/library/likes')) {
+        if (method === 'POST') {
+          const body = JSON.parse(String(init?.body ?? '{}')) as { providerTrackId: string };
+          const created = track(body.providerTrackId);
+          likedTracks = [created, ...likedTracks];
+          return json({ liked: true, track: created });
+        }
+        if (method === 'DELETE') {
+          const id = url.split('/').pop()!;
+          likedTracks = likedTracks.filter((t) => t.id !== id);
+          return json({ liked: false });
+        }
+        return json({ items: likedTracks.map((t) => ({ ...t, likedAt: Date.now() })) });
+      }
+      if (url.includes('/api/library/history')) return json({ recent: [], history: [] });
+      if (url.includes('/api/library/artists')) return json({ artists: [] });
+      if (url.includes('/api/playlists')) {
+        if (method === 'POST') {
+          const body = JSON.parse(String(init?.body ?? '{}')) as { title: string };
+          const pl = { id: 'pl_new', title: body.title, description: '', isPublic: false, coverUrl: null, createdAt: Date.now(), updatedAt: Date.now(), trackCount: 0 };
+          playlists = [pl, ...playlists];
+          return json({ playlist: pl }, 201);
+        }
+        return json({ playlists });
+      }
+      if (url.includes('/api/playlists/')) return json({ playlist: playlists[0], items: [] });
+      if (url.includes('/api/recommendations')) return json({ coldStart: true, seeds: [], items: [] });
+      if (url.includes('/api/search/suggestions')) return json({ suggestions: [] });
+      if (url.includes('/api/search')) return json({ items: [], nextCursor: null, source: 'none', error: 'search_not_configured', hint: 'Set YOUTUBE_API_KEY on the server.' });
+      if (url.includes('/api/resolve')) return json({ track: track('resolved') });
+      return json({});
+    }),
+  );
+}
+
 beforeEach(() => {
-  window.history.replaceState({}, '', '/');
-  document.documentElement.setAttribute('data-palette', 'aurora');
-  FakeSocket.reset();
+  FakeSocket.instances = [];
+  likedTracks = [];
+  playlists = [];
+  meResponse = { user: null };
   vi.stubGlobal('WebSocket', FakeSocket as unknown as typeof WebSocket);
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ youtubeApiKey: null }), { status: 200 })));
-  window.localStorage.clear();
+  installFetch();
+  window.history.replaceState({}, '', '/');
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    value: (query: string) => ({
+      matches: query.includes('reduced-motion') ? false : false,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }),
+  });
 });
 
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
-const lastSocket = () => FakeSocket.instances.at(-1)!;
+/* ------------------------------------------------------------------- tests */
 
-/* ------------------------------------------------------------------ tests */
-
-describe('App shell', () => {
-  it('renders the hero and the room ticket without throwing', async () => {
+describe('shell', () => {
+  it('renders the brand, main navigation and the Home section', async () => {
     render(<App />);
-    expect(await screen.findByRole('heading', { name: /listen together/i })).toBeInTheDocument();
-    expect(screen.getByLabelText(/your name/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /host a room/i })).toBeInTheDocument();
+    expect(await screen.findByText('SyncBeat')).toBeDefined();
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    for (const label of ['Home', 'Explore', 'Library', 'Rooms', 'Features', 'Settings']) {
+      expect(within(nav).getByText(label)).toBeDefined();
+    }
+    expect(await screen.findByRole('heading', { level: 1 })).toBeDefined();
   });
 
-  it('connects to /ws and reaches the Live state', async () => {
+  it('marks the active section with aria-current', async () => {
     render(<App />);
-    await waitFor(() => expect(lastSocket().url).toMatch(/\/ws$/));
-    // The socket opens on a macrotask; allow React to commit the resulting state.
-    await new Promise((r) => setTimeout(r, 20));
-  });
-
-  it('renders the room view when the server pushes a room snapshot', async () => {
-    render(<App />);
-    await screen.findByLabelText(/your name/i);
-    await waitFor(() => expect(FakeSocket.instances.length).toBe(1));
-    await new Promise((r) => setTimeout(r, 20));
-
-    await FakeSocket.flush(lastSocket(), {
-      type: 'ROOM_STATE',
-      room: {
-        code: 'ABC234',
-        hostId: 'u_test',
-        createdAt: Date.now(),
-        nowPlaying: null,
-        queue: [],
-        peers: [{ id: 'u_test', name: 'Ada', role: 'host', joinedAt: Date.now(), rttMs: 12 }],
-        chat: [],
-        serverTime: Date.now(),
-      },
-      you: { id: 'u_test', role: 'host', hostToken: 'tok' },
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    await waitFor(() => {
+      expect(within(nav).getByRole('button', { name: /Home/ }).getAttribute('aria-current')).toBe('page');
     });
-
-    expect(await screen.findByText('ABC234')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /add track/i })).toBeInTheDocument();
-    expect(screen.getByText(/nothing playing yet/i)).toBeInTheDocument();
-    expect(screen.getByText('Ada')).toBeInTheDocument();
   });
 
-  it('shows the connection clock once a PONG arrives', async () => {
+  it('navigates to Explore and shows the real search input', async () => {
+    const user = userEvent.setup();
     render(<App />);
-    await waitFor(() => expect(FakeSocket.instances.length).toBeGreaterThan(0));
-    const socket = lastSocket();
-    await waitFor(() => expect(socket.sent.some((s) => s.includes('PING'))).toBe(true));
-    const ping = JSON.parse(socket.sent.find((s) => s.includes('PING'))!);
-    socket.receive({ type: 'PONG', t0: ping.t0, serverTime: Date.now() + 25 });
-    await waitFor(() => expect(screen.getByText(/ms$/)).toBeInTheDocument());
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    await user.click(within(nav).getByRole('button', { name: /Explore/ }));
+    expect(await screen.findByRole('search')).toBeDefined();
+    expect(window.location.pathname).toBe('/explore');
   });
 
-  it('renders server errors as a toast instead of an alert', async () => {
+  it('shows the sign-in gate in Library when signed out', async () => {
+    const user = userEvent.setup();
     render(<App />);
-    await waitFor(() => expect(FakeSocket.instances.length).toBeGreaterThan(0));
-    lastSocket().receive({ type: 'ERROR', code: 'room_not_found', message: 'x' });
-    expect(await screen.findByText(/that room does not exist/i)).toBeInTheDocument();
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    await user.click(within(nav).getByRole('button', { name: /Library/ }));
+    expect(await screen.findByText(/Sign in to save your library/i)).toBeDefined();
   });
 
-  it('opens and closes the settings sheet with Escape, restoring focus', async () => {
+  it('opening Settings shows the glass material control and an honest capability list', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    await user.click(within(nav).getByRole('button', { name: /Settings/ }));
+
+    expect(await screen.findByText('Glass material')).toBeDefined();
+    // Capabilities arrive from /api/providers and must state the real limits.
+    await waitFor(() => {
+      expect(screen.getByText(/Audio with the screen off/i)).toBeDefined();
+    });
+    expect(screen.getByText(/Offline downloads/i)).toBeDefined();
+    expect(screen.getByText(/Audio-only extraction/i)).toBeDefined();
+  });
+
+  it('counts every original feature on the Web Features page', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    await user.click(within(nav).getByRole('button', { name: /Features/ }));
+
+    expect(await screen.findByText(/Everything the original site could do/i)).toBeDefined();
+    // 24 inventoried features, each with its legacy behaviour documented.
+    const items = document.querySelectorAll('.feature');
+    expect(items.length).toBe(24);
+    expect(screen.getByText(/createRoom\(\) generated a 6-character code/i)).toBeDefined();
+    expect(screen.getByText(/extractYouTubeId\(\) parsed watch/i)).toBeDefined();
+  });
+
+  it('filters the feature inventory by group', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    await user.click(within(nav).getByRole('button', { name: /Features/ }));
+    await screen.findByText(/Everything the original site could do/i);
+
+    const tabs = screen.getByRole('tablist', { name: 'Feature groups' });
+    await user.click(within(tabs).getByRole('tab', { name: 'Library' }));
+    await waitFor(() => {
+      expect(document.querySelectorAll('.feature').length).toBe(4);
+    });
+  });
+
+  it('prompts for sign-in when liking while signed out', async () => {
     render(<App />);
     const user = userEvent.setup();
-    const settingsButton = await screen.findByRole('button', { name: /settings/i });
-    await user.click(settingsButton);
-    const dialog = await screen.findByRole('dialog', { name: /settings/i });
-    expect(dialog).toBeInTheDocument();
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(document.activeElement).toBe(settingsButton);
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    await user.click(within(nav).getByRole('button', { name: /Library/ }));
+    await user.click(await screen.findByRole('button', { name: /Sign in or create an account/i }));
+    expect(await screen.findByRole('dialog', { name: /Welcome back/i })).toBeDefined();
+  });
+});
+
+describe('authenticated library', () => {
+  beforeEach(() => {
+    meResponse = {
+      user: { id: 'u1', email: 'a@b.co', displayName: 'Aarav', avatarHue: 200, isGuest: false },
+      preferences: { palette: 'aurora', glass: 'full', reducedMotion: false, volume: 0.8, autoplay: true, dataSaver: false },
+    };
   });
 
-  it('applies a palette change only when saved, then persists it', async () => {
-    render(<App />);
-    await screen.findByLabelText(/your name/i);
-    document.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click();
-    await new Promise((r) => setTimeout(r, 10));
-    const dialog = await screen.findByRole('dialog', { name: /settings/i });
-    const studio = within(dialog)
-      .getAllByRole('radio')
-      .find((el) => el.parentElement?.textContent?.toLowerCase() === 'studio')!;
-    fireEvent.click(studio);
-    // Draft state is local to the sheet: nothing changes until Save.
-    expect(document.documentElement.getAttribute('data-palette')).toBe('aurora');
-    fireEvent.click(within(dialog).getByRole('button', { name: /save changes/i }));
-    expect(document.documentElement.getAttribute('data-palette')).toBe('studio');
-    await waitFor(() => {
-      const stored = JSON.parse(window.localStorage.getItem('syncbeat.settings.v2') ?? '{}');
-      expect(stored.palette).toBe('studio');
-    });
-  });
-
-  it('persists the display name to localStorage', async () => {
-    render(<App />);
+  it('lists liked songs from the server', async () => {
+    likedTracks = [track('aaa'), track('bbb')];
     const user = userEvent.setup();
-    await user.type(await screen.findByLabelText(/your name/i), 'Bo');
-    await waitFor(() => {
-      const stored = JSON.parse(window.localStorage.getItem('syncbeat.settings.v2') ?? '{}');
-      expect(stored.name).toBe('Bo');
+    render(<App />);
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    await user.click(within(nav).getByRole('button', { name: /Library/ }));
+
+    expect(await screen.findByText('Song aaa')).toBeDefined();
+    expect(screen.getByText('Song bbb')).toBeDefined();
+    expect(screen.getByText(/2 songs/i)).toBeDefined();
+  });
+
+  it('creates a playlist through the API', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    await user.click(within(nav).getByRole('button', { name: /Library/ }));
+    await user.click(await screen.findByRole('tab', { name: /Playlists/ }));
+    await user.click(await screen.findByRole('button', { name: /New playlist/i }));
+
+    const input = await screen.findByLabelText('Playlist name');
+    await user.type(input, 'Commute');
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+
+    expect(await screen.findByText('Commute')).toBeDefined();
+  });
+
+  it('shows the account name in the sidebar instead of a Sign in button', async () => {
+    render(<App />);
+    expect(await screen.findByRole('button', { name: /Account: Aarav/i })).toBeDefined();
+  });
+});
+
+/* ------------------------------------------------------------- player store */
+
+describe('player store', () => {
+  const a = track('a');
+  const b = track('b');
+  const c = track('c');
+
+  it('starts idle with no track', () => {
+    expect(INITIAL_PLAYER.status).toBe('idle');
+    expect(currentTrack(INITIAL_PLAYER)).toBeNull();
+  });
+
+  it('plays a queue from a chosen index', () => {
+    const state = playerReducer(INITIAL_PLAYER, { type: 'playQueue', items: [a, b, c], startIndex: 1 });
+    expect(currentTrack(state)?.providerTrackId).toBe('b');
+    expect(state.status).toBe('loading');
+    expect(state.queue).toHaveLength(3);
+  });
+
+  it('advances and stops at the end without repeat', () => {
+    let state = playerReducer(INITIAL_PLAYER, { type: 'playQueue', items: [a, b], startIndex: 0 });
+    state = playerReducer(state, { type: 'next' });
+    expect(currentTrack(state)?.providerTrackId).toBe('b');
+    const ended = playerReducer(state, { type: 'next' });
+    expect(ended.status).toBe('ended');
+    expect(currentTrack(ended)?.providerTrackId).toBe('b');
+  });
+
+  it('wraps with repeat all and repeats one', () => {
+    let state = playerReducer(INITIAL_PLAYER, { type: 'playQueue', items: [a, b], startIndex: 1 });
+    state = playerReducer(state, { type: 'repeat', mode: 'all' });
+    expect(currentTrack(playerReducer(state, { type: 'next' }))?.providerTrackId).toBe('a');
+
+    let one = playerReducer(INITIAL_PLAYER, { type: 'playQueue', items: [a, b], startIndex: 0 });
+    one = playerReducer(one, { type: 'repeat', mode: 'one' });
+    expect(nextIndex(one)).toBe(0);
+  });
+
+  it('restarts the track on prev when past 3 seconds', () => {
+    const state = playerReducer(
+      playerReducer(INITIAL_PLAYER, { type: 'playQueue', items: [a, b], startIndex: 1 }),
+      { type: 'progress', positionMs: 9000 },
+    );
+    expect(prevIndex(state)).toBe(1);
+    const early = playerReducer(state, { type: 'progress', positionMs: 500 });
+    expect(prevIndex(early)).toBe(0);
+  });
+
+  it('shuffle never picks the current index twice in a row', () => {
+    let state = playerReducer(INITIAL_PLAYER, { type: 'playQueue', items: [a, b, c], startIndex: 0 });
+    state = playerReducer(state, { type: 'shuffle', enabled: true });
+    for (let i = 0; i < 40; i++) {
+      const next = nextIndex(state, () => 0.01 * i);
+      expect(next).not.toBe(state.index);
+    }
+  });
+
+  it('shuffled() is a permutation', () => {
+    const input = [1, 2, 3, 4, 5];
+    const output = shuffled(input, () => 0.42);
+    expect([...output].sort()).toEqual([...input].sort());
+    expect(output).toHaveLength(5);
+  });
+
+  it('removing the current track selects the neighbour and keeps volume', () => {
+    let state = playerReducer(INITIAL_PLAYER, { type: 'playQueue', items: [a, b, c], startIndex: 1 });
+    state = playerReducer(state, { type: 'volume', volume: 0.3 });
+    state = playerReducer(state, { type: 'remove', queueId: state.queue[1]!.queueId });
+    expect(state.queue).toHaveLength(2);
+    expect(currentTrack(state)?.providerTrackId).toBe('c');
+    expect(state.volume).toBeCloseTo(0.3, 5);
+  });
+
+  it('clearing the queue stops playback but keeps the volume', () => {
+    let state = playerReducer(INITIAL_PLAYER, { type: 'playQueue', items: [a], startIndex: 0 });
+    state = playerReducer(state, { type: 'volume', volume: 0.55 });
+    state = playerReducer(state, { type: 'clear' });
+    expect(state.queue).toHaveLength(0);
+    expect(state.status).toBe('idle');
+    expect(state.volume).toBeCloseTo(0.55, 5);
+  });
+
+  it('clamps progress and volume', () => {
+    const state = playerReducer(INITIAL_PLAYER, { type: 'progress', positionMs: -50 });
+    expect(state.positionMs).toBe(0);
+    const loud = playerReducer(INITIAL_PLAYER, { type: 'volume', volume: 4 });
+    expect(loud.volume).toBe(1);
+  });
+
+  it('records an error with a provider reason', () => {
+    const state = playerReducer(INITIAL_PLAYER, {
+      type: 'error',
+      message: 'This video is unavailable.',
+      unavailable: 'private',
     });
+    expect(state.status).toBe('error');
+    expect(state.unavailableReason).toBe('private');
   });
 });
 
-describe('Home', () => {
-  it('validates short join codes and calls onJoin for valid ones', async () => {
-    // Uses a helper that awaits state updates instead of userEvent's pointer simulation.
-    const onJoin = vi.fn();
-    render(
-      <Home name="" onName={() => {}} onCreate={() => {}} onJoin={onJoin} recentRooms={[]} connection="open" canCreate />,
-    );
-    const input = screen.getByLabelText(/room code/i) as HTMLInputElement;
-    fireEvent.change(input, { target: { value: 'AB' } });
-    fireEvent.click(screen.getByRole('button', { name: /^join room$/i }));
-    expect(onJoin).not.toHaveBeenCalled();
-    expect(screen.getByText(/4–8 characters/i)).toBeInTheDocument();
-
-    fireEvent.change(input, { target: { value: 'ABC234' } });
-    fireEvent.click(screen.getByRole('button', { name: /^join room$/i }));
-    expect(onJoin).toHaveBeenCalledWith('ABC234');
-  });
-
-  it('disables hosting while the socket is down', () => {
-    render(<Home name="" onName={() => {}} onCreate={() => {}} onJoin={() => {}} recentRooms={[]} connection="reconnecting" canCreate={false} />);
-    expect(screen.getByRole('button', { name: /host a room/i })).toBeDisabled();
-    expect(screen.getByText(/connecting/i)).toBeInTheDocument();
-  });
-});
-
-describe('Transport', () => {
-  const frame = { itemId: 'm1', playing: true, positionMs: 30_000, serverTime: Date.now(), seq: 3, cause: 'tick' as const };
-
-  it('host controls are enabled, member controls are disabled', () => {
-    const { rerender } = render(
-      <Transport
-        frame={frame}
-        durationMs={180_000}
-        localPositionMs={31_000}
-        isHost
-        playing
-        volume={0.8}
-        onVolume={() => {}}
-        onSeek={() => {}}
-        onToggle={() => {}}
-        onSkip={() => {}}
-        telemetry={{ driftMs: 0, rate: 1, status: 'in-sync' }}
-        referencePositionMs={31_000}
-      />,
-    );
-    expect(screen.getByRole('button', { name: /pause for everyone/i })).toBeEnabled();
-    expect(screen.getAllByText('0:31').length).toBeGreaterThan(0);
-
-    rerender(
-      <Transport
-        frame={frame}
-        durationMs={180_000}
-        localPositionMs={0}
-        isHost={false}
-        playing
-        volume={0.8}
-        onVolume={() => {}}
-        onSeek={() => {}}
-        onToggle={() => {}}
-        onSkip={() => {}}
-        telemetry={{ driftMs: 0, rate: 1, status: 'idle' }}
-        referencePositionMs={30_000}
-      />,
-    );
-    expect(screen.getByRole('button', { name: /pause for everyone/i })).toBeDisabled();
-    expect(screen.getByText(/following host/i)).toBeInTheDocument();
-  });
-
-  it('keyboard space toggles playback for the host', async () => {
-    const onToggle = vi.fn();
-    render(
-      <Transport
-        frame={frame}
-        durationMs={180_000}
-        localPositionMs={0}
-        isHost
-        playing
-        volume={0.8}
-        onVolume={() => {}}
-        onSeek={() => {}}
-        onToggle={onToggle}
-        onSkip={() => {}}
-        telemetry={{ driftMs: 0, rate: 1, status: 'in-sync' }}
-        referencePositionMs={0}
-      />,
-    );
-    fireEvent.keyDown(window, { code: 'Space' });
-    expect(onToggle).toHaveBeenCalled();
-  });
-
-  it('reports drift correction in the sync pill', () => {
-    render(
-      <Transport
-        frame={frame}
-        durationMs={180_000}
-        localPositionMs={0}
-        isHost
-        playing
-        volume={0.5}
-        onVolume={() => {}}
-        onSeek={() => {}}
-        onToggle={() => {}}
-        onSkip={() => {}}
-        telemetry={{ driftMs: 240, rate: 1.04, status: 'nudging' }}
-        referencePositionMs={0}
-      />,
-    );
-    expect(screen.getByText(/correcting 240 ms/i)).toBeInTheDocument();
-    expect(screen.getByText(/1\.040×/)).toBeInTheDocument();
-  });
-});
-
-describe('primitives', () => {
-  it('GlassButton renders an accessible name and blocks double submit while loading', () => {
-    render(
-      <GlassButton loading icon="plus">
-        Save
-      </GlassButton>,
-    );
-    const button = screen.getByRole('button', { name: /save/i });
-    expect(button).toBeDisabled();
-  });
-
-  it('Field wires label, hint and error to the input', () => {
-    render(<Field label="Room" hint="Six characters" error="Invalid" />);
-    const input = screen.getByLabelText('Room');
-    expect(input).toHaveAttribute('aria-invalid', 'true');
-    expect(input).toHaveAccessibleDescription(/invalid/i);
-  });
-
-  it('Slider exposes an aria-valuetext and commits on pointer up', () => {
-    const commit = vi.fn();
-    render(<Slider value={30} max={100} label="Seek" format={(v) => `${v}%`} onCommit={commit} onChange={() => {}} />);
-    const input = screen.getByRole('slider', { name: 'Seek' });
-    expect(input).toHaveAttribute('aria-valuetext', '30%');
-    fireEvent.pointerUp(input);
-    expect(commit).toHaveBeenCalledWith(30);
+describe('deep links', () => {
+  it('reads a room code from the path', async () => {
+    const { parseRoomFromLocation } = await import('@/lib/deeplink');
+    expect(parseRoomFromLocation({ pathname: '/room/ABC123', search: '' })).toBe('ABC123');
+    expect(parseRoomFromLocation({ pathname: '/', search: '?room=xyz789' })).toBe('XYZ789');
+    expect(parseRoomFromLocation({ pathname: '/', search: '?room=!!' })).toBeNull();
   });
 });

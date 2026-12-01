@@ -1,411 +1,604 @@
+/**
+ * SyncBeat 3.0 application shell.
+ *
+ * Owns: identity (guest/account), settings, routing, the persistent player,
+ * the room connection and the modal layer. Sections are pure views that receive
+ * what they need — no view reaches into the socket or storage directly.
+ */
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { MediaItem, SyncFrame } from '@shared/protocol';
-import { positionAt } from '@shared/sync';
-import { useRoom } from '@/hooks/useRoom';
-import { useAudioSync, type SyncTelemetry } from '@/hooks/useAudioSync';
-import { useMaterialSettings, useSpecularTracking } from '@/hooks/useGlass';
-import { YouTubeController } from '@/lib/youtubePlayer';
-import { itemFromUrl, loadConfig, searchMusic, toMediaItem, type RuntimeConfig, type SearchResult } from '@/lib/youtube';
-import { deviceId, loadSettings, rememberRoom, saveSettings, type Settings } from '@/lib/settings';
+
 import { GlassDefs } from '@/components/GlassDefs';
+import { Stage } from '@/components/Stage';
+import { Nav } from '@/components/Nav';
+import { AuthSheet } from '@/components/AuthSheet';
 import { Icon } from '@/components/Icon';
-import { Home } from '@/components/Home';
-import { Artwork } from '@/components/Artwork';
-import { Transport } from '@/components/Transport';
-import { QueuePanel } from '@/components/QueuePanel';
-import { PeerList } from '@/components/PeerList';
-import { ChatPanel } from '@/components/ChatPanel';
-import { InviteSheet, JoinSheet, SearchSheet, SettingsSheet } from '@/components/Sheets';
-import { GlassButton, Chip } from '@/components/primitives';
+import { GlassButton } from '@/components/primitives';
+import { Notice } from '@/components/States';
 
-type SheetName = 'join' | 'search' | 'settings' | 'invite' | null;
+import { HomeView } from '@/views/HomeView';
+import { ExploreView } from '@/views/ExploreView';
+import { LibraryView, PlaylistDetail, type LibraryTab } from '@/views/LibraryView';
+import { RoomsView } from '@/views/RoomsView';
+import { SettingsView } from '@/views/SettingsView';
+import { FeaturesView } from '@/views/FeaturesView';
+import { PlayerView, MiniPlayer } from '@/views/PlayerView';
 
-export function App(): React.JSX.Element {
+import { PlayerProvider, usePlayer, currentTrack } from '@/store/player';
+import { usePlayerBridge } from '@/hooks/usePlayerBridge';
+import { useRoom } from '@/hooks/useRoom';
+import { useMaterialSettings, useSpecularTracking } from '@/hooks/useGlass';
+import { useRouter, type RouteName } from '@/lib/router';
+import { api, describeFailure, type PlaylistDto, type ProviderReport, type SearchHit, type TrackDto, type UserDto } from '@/lib/api';
+import { loadSettings, rememberRoom, saveSettings, type Settings } from '@/lib/settings';
+import { parseRoomFromLocation } from '@/lib/deeplink';
+
+const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '3.0.0';
+
+function Shell(): React.JSX.Element {
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
-  const [sheet, setSheet] = useState<SheetName>(null);
-  const [config, setConfig] = useState<RuntimeConfig | null>(null);
-  const [telemetry, setTelemetry] = useState<SyncTelemetry>({ driftMs: 0, rate: 1, status: 'idle' });
-  const [localPosition, setLocalPosition] = useState(0);
-  const [volume, setVolume] = useState(() => loadSettings().volume);
-  const [paletteAccent, setPaletteAccent] = useState<string | null>(null);
-  const [pendingJoin, setPendingJoin] = useState<string | null>(null);
+  const [user, setUser] = useState<UserDto | null>(null);
+  const [identityResolved, setIdentityResolved] = useState(false);
+  const [capabilities, setCapabilities] = useState<ProviderReport | null>(null);
+  const [searchConfigured, setSearchConfigured] = useState(false);
+  const [playlists, setPlaylists] = useState<PlaylistDto[]>([]);
+  const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
+  const [likeCount, setLikeCount] = useState(0);
+  const [libraryTab, setLibraryTab] = useState<LibraryTab>('liked');
+  const [playerOpen, setPlayerOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<'signin' | 'register' | 'upgrade'>('signin');
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const [installPrompt, setInstallPrompt] = useState<(() => void) | null>(null);
+  const [storageEstimate, setStorageEstimate] = useState<{ usage: number; quota: number } | null>(null);
+  const [pendingRoom, setPendingRoom] = useState<string | null>(() => parseRoomFromLocation());
+  const playerOpenedHistory = useRef(false);
 
-  const device = useMemo(() => deviceId(), []);
+  const router = useRouter();
   const room = useRoom(settings.serverUrl);
-  const { snapshot, role, frame, connection, clientId } = room;
+  const player = usePlayer();
+  const bridge = usePlayerBridge(true);
+  const track = currentTrack(player.state);
 
-  const pickTrackRef = useRef<((item: MediaItem) => void) | null>(null);
-  const ytHostRef = useRef<HTMLDivElement>(null);
-  const controllerRef = useRef<YouTubeController | null>(null);
-  const [controller, setController] = useState<YouTubeController | null>(null);
+  /* ------------------------------------------------------------- identity */
 
-  useMaterialSettings({ glass: settings.glass, palette: settings.palette, accent: paletteAccent });
-  useSpecularTracking(settings.glass !== 'off' && settings.motion === 'full');
-
-  /* ---------------------------------------------------------------- config */
-
-  useEffect(() => {
-    void loadConfig().then(setConfig);
-  }, []);
-
-  const addFromUrl = useCallback(
-    (input: string): boolean => {
-      const item = itemFromUrl(input, device, settings.name || 'Guest');
-      if (!item) return false;
-      pickTrackRef.current?.(item);
-      return true;
-    },
-    [device, settings.name],
-  );
-
-  /* ------------------------------------------------------- deep link ?room= */
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get('room');
-    if (code) {
-      setPendingJoin(code.toUpperCase());
-      window.history.replaceState({}, '', window.location.pathname);
+  const refreshLibrary = useCallback(async () => {
+    const [likes, playlistRes] = await Promise.all([api.likes(), api.playlists()]);
+    if (likes.ok) {
+      setLikedIds(new Set(likes.data.items.map((i) => i.id)));
+      setLikeCount(likes.data.items.length);
     }
+    if (playlistRes.ok) setPlaylists(playlistRes.data.playlists);
   }, []);
 
-  /* -------------------------------------------------------------- settings */
-
-  const updateSettings = useCallback((next: Settings) => {
-    setSettings(next);
-    saveSettings(next);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const me = await api.me();
+      if (cancelled) return;
+      if (me.ok && me.data.user) setUser(me.data.user);
+      setIdentityResolved(true);
+      const providers = await api.providers();
+      if (!cancelled && providers.ok) setCapabilities(providers.data);
+      const config = await fetch('/api/config').then((r) => r.json()).catch(() => null);
+      if (!cancelled && config) setSearchConfigured(Boolean(config.searchConfigured));
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  useEffect(() => {
+    if (user) void refreshLibrary();
+    else {
+      setLikedIds(new Set());
+      setLikeCount(0);
+      setPlaylists([]);
+    }
+  }, [user, refreshLibrary]);
+
+  /* ---------------------------------------------------------- preferences */
 
   useEffect(() => {
     saveSettings(settings);
+    document.documentElement.dataset.palette = settings.palette;
+    document.documentElement.dataset.glass = settings.glass;
+    document.documentElement.dataset.motion = settings.motion;
   }, [settings]);
 
-  /* ---------------------------------------------------------------- player */
+  useMaterialSettings({ glass: settings.glass, palette: settings.palette, accent: bridge.accent?.a ?? null });
+  useSpecularTracking(settings.glass !== 'off' && settings.motion === 'full');
 
-  const ensureController = useCallback((): YouTubeController | null => {
-    if (controllerRef.current) return controllerRef.current;
-    const host = ytHostRef.current;
-    if (!host) return null;
-    const ctrl = new YouTubeController(host, {
-      onStatus: () => {},
-      onProgress: (position) => setLocalPosition(position),
-      onError: (code) => {
-        room.toast(
-          code === 101 || code === 150
-            ? 'This track cannot be embedded — try another'
-            : `Playback error (${code})`,
-          'error',
-        );
-      },
+  const patchSettings = useCallback((patch: Partial<Settings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  /* -------------------------------------------------------------- network */
+
+  useEffect(() => {
+    const up = (): void => setOnline(true);
+    const down = (): void => setOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, []);
+
+  useEffect(() => {
+    // beforeinstallprompt is Chrome/Android only; keep the event to re-fire later.
+    const handler = (event: Event): void => {
+      event.preventDefault();
+      const promptEvent = event as Event & { prompt: () => Promise<void> };
+      setInstallPrompt(() => () => void promptEvent.prompt());
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  useEffect(() => {
+    if (!('storage' in navigator) || !navigator.storage?.estimate) return;
+    void navigator.storage.estimate().then((estimate) => {
+      if (estimate.usage !== undefined && estimate.quota !== undefined) {
+        setStorageEstimate({ usage: estimate.usage, quota: estimate.quota });
+      }
     });
-    controllerRef.current = ctrl;
-    setController(ctrl);
-    return ctrl;
-  }, [room]);
+  }, []);
 
-  // Initialise the iframe API at most once per session, and only when the room
-  // actually needs audio. Track loading itself is driven by useAudioSync.
-  const initStarted = useRef(false);
-  useEffect(() => {
-    if (!snapshot?.nowPlaying || initStarted.current) return;
-    const ctrl = ensureController();
-    if (!ctrl) return;
-    initStarted.current = true;
-    void ctrl.init().catch(() => {
-      initStarted.current = false;
-      room.toast('YouTube could not load — check your connection', 'error');
-    });
-  }, [snapshot?.nowPlaying, ensureController, room]);
+  /* ------------------------------------------------------------- library */
 
-  useEffect(() => {
-    controllerRef.current?.setVolume(volume);
-  }, [volume, controller]);
+  const toggleLike = useCallback(
+    async (t: TrackDto) => {
+      if (!user) {
+        setAuthMode('signin');
+        setAuthOpen(true);
+        return;
+      }
+      const key = t.id ?? `yt:${t.providerTrackId}`;
+      const isLiked = likedIds.has(key);
+      // Optimistic, reconciled below: the heart must respond within a frame.
+      setLikedIds((prev) => {
+        const next = new Set(prev);
+        if (isLiked) next.delete(key);
+        else next.add(key);
+        return next;
+      });
+      setLikeCount((n) => Math.max(0, n + (isLiked ? -1 : 1)));
 
-  const currentItem: MediaItem | null = snapshot?.nowPlaying?.item ?? null;
-
-  const onEnded = useCallback(() => {
-    if (role !== 'host' || !currentItem) return;
-    room.send({ type: 'ENDED', itemId: currentItem.id });
-  }, [role, currentItem, room]);
-
-  useAudioSync({
-    controller,
-    item: currentItem,
-    frame,
-    follow: Boolean(frame) && connection === 'open',
-    clock: room.clock,
-    onTelemetry: setTelemetry,
-    onEnded,
-  });
-
-  /* --------------------------------------------------------------- actions */
-
-  const ensureName = (): string => {
-    const name = settings.name.trim() || `Listener ${Math.floor(Math.random() * 900 + 100)}`;
-    if (!settings.name.trim()) updateSettings({ ...settings, name });
-    return name;
-  };
-
-  const createRoom = (): void => {
-    room.send({ type: 'CREATE_ROOM', name: ensureName() });
-  };
-
-  const joinRoom = (code: string): void => {
-    room.send({ type: 'JOIN_ROOM', code, name: ensureName() });
-  };
-
-  useEffect(() => {
-    if (!pendingJoin || connection !== 'open' || snapshot) return;
-    room.send({ type: 'JOIN_ROOM', code: pendingJoin, name: ensureName() });
-    setPendingJoin(null);
-    // ensureName is stable enough for this one-shot effect.
-  }, [pendingJoin, connection, snapshot, room]);
-
-  const roomCode = snapshot?.code;
-  useEffect(() => {
-    if (!roomCode) return;
-    setSettings((prev) => {
-      const next = rememberRoom(prev, roomCode);
-      const changed =
-        prev.recentRooms.length !== next.recentRooms.length ||
-        prev.recentRooms[0]?.code !== next.recentRooms[0]?.code;
-      if (!changed) return prev;
-      saveSettings(next);
-      return next;
-    });
-    // An invite link only needs to work once; strip it from the address bar.
-    const url = new URL(window.location.href);
-    if (url.searchParams.has('room')) {
-      url.searchParams.delete('room');
-      window.history.replaceState({}, '', url);
-    }
-  }, [roomCode]);
-
-  const pickTrack = useCallback(
-    (item: MediaItem): void => {
-      if (role === 'host') room.send({ type: 'PLAY_MEDIA', item });
-      else room.send({ type: 'QUEUE_ADD', item });
-      setSheet(null);
+      const res = isLiked
+        ? await api.unlike(t.id)
+        : await api.like({
+            providerTrackId: t.providerTrackId,
+            title: t.title,
+            artist: t.artist,
+            thumbnail: t.thumbnail,
+            durationMs: t.durationMs,
+          });
+      if (!res.ok) {
+        // Revert to the server's truth instead of leaving the UI lying.
+        await refreshLibrary();
+      } else if (!isLiked && res.ok && res.data && 'track' in res.data && res.data.track) {
+        const created = (res.data as { track: TrackDto }).track;
+        setLikedIds((prev) => new Set(prev).add(created.id));
+      }
     },
-    [role, room],
+    [user, likedIds, refreshLibrary],
   );
-  pickTrackRef.current = pickTrack;
 
-  const onSearchResult = (result: SearchResult): void => {
-    pickTrack(toMediaItem(result, device, settings.name || 'Guest'));
-  };
+  const playTracks = useCallback(
+    (first: TrackDto, queue?: TrackDto[]) => {
+      const items = queue && queue.length > 0 ? queue : [first];
+      const startIndex = Math.max(0, items.findIndex((t) => t.providerTrackId === first.providerTrackId));
+      player.dispatch({ type: 'playQueue', items, startIndex });
+    },
+    [player],
+  );
 
-  const togglePlay = (): void => {
-    if (!frame) return;
-    room.send({ type: 'CONTROL', action: frame.playing ? 'pause' : 'play' });
-  };
+  /* ------------------------------------------------------------ room sync */
 
-  const skip = (deltaMs: number): void => {
-    if (!frame) return;
-    room.send({ type: 'SEEK', positionMs: Math.max(0, referencePosition() + deltaMs) });
-  };
+  // When this device is a room member, the room's track becomes the local queue
+  // so the mini player and full player show the room's music.
+  const nowPlaying = room.snapshot?.nowPlaying;
+  useEffect(() => {
+    if (!nowPlaying) return;
+    const item = nowPlaying.item;
+    const local = track;
+    if (local && local.providerTrackId === item.videoId) return;
+    player.dispatch({
+      type: 'playQueue',
+      items: [
+        {
+          id: item.id,
+          provider: 'youtube',
+          providerTrackId: item.videoId,
+          title: item.title,
+          artist: item.artist,
+          album: null,
+          thumbnail: item.thumbnail,
+          durationMs: item.durationMs,
+          embeddable: true,
+        },
+      ],
+      startIndex: 0,
+    });
+    player.dispatch({ type: 'mode', mode: 'room' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nowPlaying?.item.videoId]);
 
-  const referencePosition = useCallback((): number => {
-    if (!snapshot?.nowPlaying) return 0;
-    return positionAt(snapshot.nowPlaying, room.serverNow());
-  }, [snapshot, room]);
+  const playInRoom = useCallback(
+    (t: TrackDto) => {
+      room.send({
+        type: 'QUEUE_ADD',
+        item: {
+          id: `mi_${Math.random().toString(36).slice(2, 10)}`,
+          videoId: t.providerTrackId,
+          title: t.title,
+          artist: t.artist,
+          thumbnail: t.thumbnail ?? '',
+          durationMs: t.durationMs,
+          addedById: room.clientId ?? 'local',
+          addedByName: user?.displayName ?? 'Someone',
+        },
+      });
+      room.toast(`Queued ${t.title}`);
+    },
+    [room],
+  );
 
-  const copyInvite = useCallback(() => setSheet('invite'), []);
+  /* -------------------------------------------------------------- routing */
 
-  const leaveRoom = useCallback((): void => {
-    room.send({ type: 'LEAVE_ROOM' });
-    controllerRef.current?.pause();
-    setLocalPosition(0);
-    setTelemetry({ driftMs: 0, rate: 1, status: 'idle' });
-    window.location.assign(window.location.pathname);
-  }, [room]);
+  const navigate = useCallback(
+    (route: RouteName) => {
+      router.navigate({ name: route });
+      window.scrollTo({ top: 0, behavior: settings.motion === 'reduced' ? 'auto' : 'smooth' });
+    },
+    [router, settings.motion],
+  );
 
-  const apiKey = settings.youtubeKey ?? config?.youtubeApiKey ?? null;
+  const openPlayer = useCallback(() => {
+    if (!track) return;
+    setPlayerOpen(true);
+    // Push a history entry so Android Back closes the player rather than leaving.
+    if (typeof window !== 'undefined') {
+      window.history.pushState({ overlay: 'player' }, '', window.location.pathname + window.location.search);
+      playerOpenedHistory.current = true;
+    }
+  }, [track]);
+
+  const closePlayer = useCallback(() => {
+    setPlayerOpen(false);
+    if (playerOpenedHistory.current) {
+      playerOpenedHistory.current = false;
+      window.history.back();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPop = (): void => {
+      if (playerOpen) {
+        playerOpenedHistory.current = false;
+        setPlayerOpen(false);
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [playerOpen]);
+
+  /* ---------------------------------------------------------- keyboard */
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      const target = event.target as HTMLElement | null;
+      const typing = target && /input|textarea|select/i.test(target.tagName);
+      if (typing) return;
+
+      if (event.key === '/') {
+        event.preventDefault();
+        navigate('explore');
+      } else if (event.key === ' ' && track && !playerOpen) {
+        event.preventDefault();
+        bridge.toggle();
+      } else if (event.key === 'ArrowRight' && event.shiftKey) {
+        bridge.next();
+      } else if (event.key === 'ArrowLeft' && event.shiftKey) {
+        bridge.prev();
+      } else if (event.key.toLowerCase() === 'm') {
+        const next = player.state.muted ? false : true;
+        player.dispatch({ type: 'mute', muted: next });
+        bridge.setVolume(next ? 0 : player.state.volume || 0.8);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [navigate, track, playerOpen, bridge, player]);
+
+  /* ---------------------------------------------------------- like state */
+
+  const likedKeyFor = useCallback(
+    (t: Pick<TrackDto, 'id' | 'providerTrackId'>): boolean =>
+      likedIds.has(t.id) || likedIds.has(`yt:${t.providerTrackId}`),
+    [likedIds],
+  );
+
+  const likedTracks = useMemo(() => Array.from(likedIds), [likedIds]);
+
+  /* --------------------------------------------------------------- render */
+
+  const testConnection = useCallback(async (): Promise<{ ok: boolean; detail: string }> => {
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store' });
+      if (!res.ok) return { ok: false, detail: `Server answered ${res.status}.` };
+      const body = (await res.json()) as { ok?: boolean; db?: string; rooms?: number };
+      return {
+        ok: Boolean(body.ok),
+        detail: `Server OK · database ${body.db ?? 'unknown'} · ${body.rooms ?? 0} active room(s)`,
+      };
+    } catch {
+      return { ok: false, detail: 'Could not reach the server on this origin.' };
+    }
+  }, []);
+
+  const authOpenMode = user?.isGuest ? 'upgrade' : authMode;
 
   return (
     <>
-      <div className="stage" aria-hidden="true">
-        <div className="stage__field stage__field--violet" />
-        <div className="stage__field stage__field--cyan" />
-        <div className="stage__field stage__field--magenta" />
-        <div className="stage__vignette" />
-        <div className="stage__grain" />
-      </div>
-
       <GlassDefs />
+      <Stage accent={bridge.accent} intensity={settings.glass === 'off' ? 'off' : settings.glass === 'lite' ? 'lite' : 'full'} />
 
-      <div className="shell">
-        <header className="appbar">
-          <button type="button" className="brand" onClick={() => window.location.assign(window.location.pathname)} aria-label="SyncBeat home">
-            <span className="brand__mark">
-              <span className="brand__bars">
-                <span className="brand__bar" />
-                <span className="brand__bar" />
-                <span className="brand__bar" />
-                <span className="brand__bar" />
-              </span>
-            </span>
-            <span className="brand__text">
-              <span className="brand__name">SyncBeat</span>
-              <span className="brand__tag">shared listening</span>
-            </span>
-          </button>
+      <div className="app" data-player-open={playerOpen || undefined}>
+        <a className="skip" href="#main">
+          Skip to content
+        </a>
 
-          <div className="appbar__actions">
-            <span className="conn" data-state={connection} role="status" aria-live="polite">
-              <span className="conn__dot" />
-              {connection === 'open' ? 'Live' : connection === 'reconnecting' ? 'Reconnecting' : connection === 'offline' ? 'Offline' : 'Connecting'}
-              {room.clock.rttMs > 0 ? <span className="mono" style={{ opacity: 0.6 }}>{Math.round(room.clock.rttMs)}ms</span> : null}
+        <aside className="sidebar">
+          <div className="brand">
+            <span className="brand__mark" aria-hidden="true">
+              <span className="brand__pulse" />
             </span>
-            <button type="button" className="icon-btn" aria-label="Settings" onClick={() => setSheet('settings')}>
-              <Icon name="settings" size={20} />
-            </button>
+            <span className="brand__name">SyncBeat</span>
           </div>
-        </header>
+          <Nav
+            active={router.route.name}
+            onNavigate={navigate}
+            roomPeers={room.snapshot?.peers.length ?? 0}
+            likeCount={likeCount}
+          />
+          <div className="sidebar__foot">
+            {user ? (
+              <button
+                type="button"
+                className="accountchip"
+                onClick={() => navigate('settings')}
+                aria-label={`Account: ${user.displayName}`}
+              >
+                <span className="avatar avatar--sm" style={{ ['--hue' as string]: user.avatarHue }} aria-hidden="true">
+                  {user.displayName.slice(0, 1).toUpperCase()}
+                </span>
+                <span className="accountchip__text">
+                  <span className="accountchip__name">{user.displayName}</span>
+                  <span className="accountchip__kind">{user.isGuest ? 'Guest' : 'Signed in'}</span>
+                </span>
+              </button>
+            ) : identityResolved ? (
+              <GlassButton variant="glass" size="sm" icon="user" onClick={() => { setAuthMode('signin'); setAuthOpen(true); }}>
+                Sign in
+              </GlassButton>
+            ) : null}
+          </div>
+        </aside>
 
-        <main style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
-          {!snapshot ? (
-            <Home
-              name={settings.name}
-              onName={(name) => setSettings({ ...settings, name })}
-              onCreate={createRoom}
-              onJoin={joinRoom}
-              recentRooms={settings.recentRooms}
-              connection={connection}
-              canCreate={connection === 'open'}
+        <main className="main" id="main">
+          {!online && <Notice tone="error">You are offline. Cached pages work; API calls will fail until you reconnect.</Notice>}
+
+          {router.route.name === 'home' && (
+            <HomeView
+              user={user}
+              likeCount={likeCount}
+              currentTrackId={track?.providerTrackId ?? null}
+              isPlaying={player.state.status === 'playing'}
+              onPlay={playTracks}
+              onLike={(t) => void toggleLike(t)}
+              likedIds={likedIds}
+              onNavigate={navigate}
+              onCategory={(query) => router.navigate({ name: 'explore', query })}
+              searchConfigured={searchConfigured}
+              onConnect={() => navigate('settings')}
             />
-          ) : (
-            <div className="room">
-              <div style={{ display: 'grid', gap: 'var(--s-4)', minWidth: 0 }}>
-                <div className="stage-card glass" data-tier="panel" data-refract="true">
-                  <div className="stage-card__top">
-                    <span className="room-code">
-                      <Icon name="signal" size={14} />
-                      {snapshot.code}
-                    </span>
-                    {role === 'host' ? (
-                      <Chip tone="accent" icon="crown">
-                        Host
-                      </Chip>
-                    ) : (
-                      <Chip icon="headphones">Listening</Chip>
-                    )}
-                    <div style={{ display: 'flex', gap: 'var(--s-2)' }}>
-                      <GlassButton size="sm" icon="plus" onClick={() => setSheet('search')}>
-                        Add track
-                      </GlassButton>
-                      <GlassButton size="sm" variant="ghost" icon="arrow-left" onClick={leaveRoom} aria-label="Leave room">
-                        Leave
-                      </GlassButton>
-                    </div>
-                  </div>
-
-                  <Artwork item={currentItem} playing={Boolean(frame?.playing)} onPalette={setPaletteAccent} />
-
-                  <div className="nowish">
-                    <h2 className="now__title">{currentItem?.title ?? 'Nothing playing yet'}</h2>
-                    <p className="now__artist">{currentItem ? currentItem.artist : role === 'host' ? 'Add a track to start the room' : 'Waiting for the host…'}</p>
-                  </div>
-                </div>
-
-                <Transport
-                  frame={frame}
-                  durationMs={currentItem?.durationMs || controller?.durationMs() || 0}
-                  localPositionMs={localPosition}
-                  isHost={role === 'host'}
-                  playing={Boolean(frame?.playing)}
-                  volume={volume}
-                  onVolume={setVolume}
-                  onSeek={(positionMs) => room.send({ type: 'SEEK', positionMs })}
-                  onToggle={togglePlay}
-                  onSkip={skip}
-                  telemetry={telemetry}
-                  referencePositionMs={referencePosition()}
-                />
-
-                <QueuePanel
-                  queue={snapshot.queue}
-                  currentId={currentItem?.id ?? null}
-                  isHost={role === 'host'}
-                  onPlayNow={(itemId) => room.send({ type: 'PLAY_QUEUE_ITEM', itemId })}
-                  onRemove={(itemId) => room.send({ type: 'QUEUE_REMOVE', itemId })}
-                  onSearch={() => setSheet('search')}
-                />
-              </div>
-
-              <div style={{ display: 'grid', gap: 'var(--s-4)', minWidth: 0 }}>
-                <PeerList peers={snapshot.peers} hostId={snapshot.hostId} youId={clientId} onCopyInvite={copyInvite} />
-                <ChatPanel
-                  messages={snapshot.chat}
-                  youId={clientId}
-                  onSend={(text) => room.send({ type: 'CHAT_SEND', text })}
-                  onReact={(emoji) => room.send({ type: 'REACTION', emoji })}
-                />
-              </div>
-            </div>
           )}
+
+          {router.route.name === 'explore' && (
+            <ExploreView
+              initialQuery={router.route.query}
+              searchConfigured={searchConfigured}
+              currentTrackId={track?.providerTrackId ?? null}
+              isPlaying={player.state.status === 'playing'}
+              likedIds={likedIds}
+              onPlay={playTracks}
+              onLike={(t) => void toggleLike(t)}
+              onAddToPlaylist={(t) => {
+                if (!user) {
+                  setAuthMode('signin');
+                  setAuthOpen(true);
+                  return;
+                }
+                if (playlists.length === 0) {
+                  navigate('library');
+                  return;
+                }
+                void api.addToPlaylist(playlists[0]!.id, { providerTrackId: t.providerTrackId, title: t.title, artist: t.artist, thumbnail: t.thumbnail, durationMs: t.durationMs }).then((res) => {
+                  if (res.ok) room.toast(`Added to ${playlists[0]!.title}`);
+                  else room.toast(describeFailure(res.failure), 'error');
+                });
+              }}
+              onFollow={(hit: SearchHit) => {
+                if (!user) {
+                  setAuthMode('signin');
+                  setAuthOpen(true);
+                  return;
+                }
+                void api.follow({ providerId: `channel:${hit.artist}`, name: hit.artist }).then((res) => {
+                  room.toast(res.ok ? `Following ${hit.artist}` : describeFailure(res.failure), res.ok ? 'info' : 'error');
+                });
+              }}
+              onQueryChange={(query) => router.navigate({ name: 'explore', query }, { replace: true })}
+            />
+          )}
+
+          {router.route.name === 'library' && (
+            <LibraryView
+              tab={libraryTab}
+              onTab={setLibraryTab}
+              signedIn={Boolean(user)}
+              onSignIn={() => { setAuthMode(user?.isGuest ? 'upgrade' : 'signin'); setAuthOpen(true); }}
+              currentTrackId={track?.providerTrackId ?? null}
+              isPlaying={player.state.status === 'playing'}
+              onPlay={playTracks}
+              onLike={(t) => void toggleLike(t)}
+              likedIds={likedIds}
+              onOpenPlaylist={(id) => router.navigate({ name: 'playlist', param: id })}
+              onPlayPlaylist={(_playlist, tracks) => tracks[0] && playTracks(tracks[0], tracks)}
+              onLibraryChanged={() => void refreshLibrary()}
+            />
+          )}
+
+          {router.route.name === 'playlist' && router.route.param && (
+            <PlaylistDetail
+              playlistId={router.route.param}
+              currentTrackId={track?.providerTrackId ?? null}
+              isPlaying={player.state.status === 'playing'}
+              onBack={() => navigate('library')}
+              onPlay={playTracks}
+              likedIds={likedIds}
+              onLike={(t) => void toggleLike(t)}
+            />
+          )}
+
+          {router.route.name === 'rooms' && (
+            <RoomsView
+              room={room}
+              settings={settings}
+              user={user}
+              recentRooms={settings.recentRooms}
+              pendingRoom={pendingRoom}
+              onPendingHandled={() => setPendingRoom(null)}
+              onPlayInRoom={playInRoom}
+              onRememberRoom={(code) => setSettings((prev) => rememberRoom(prev, code))}
+              onOpenPlayer={openPlayer}
+            />
+          )}
+
+          {router.route.name === 'features' && (
+            <FeaturesView
+              settings={settings}
+              onSettings={patchSettings}
+              user={user}
+              installPrompt={installPrompt}
+              searchConfigured={searchConfigured}
+              onNavigateRooms={() => navigate('rooms')}
+              onNavigateSettings={() => navigate('settings')}
+              onTestConnection={testConnection}
+              connection={room.connection}
+            />
+          )}
+
+          {router.route.name === 'settings' && (
+            <SettingsView
+              settings={settings}
+              onSettings={patchSettings}
+              user={user}
+              onSignIn={() => { setAuthMode(user?.isGuest ? 'upgrade' : 'signin'); setAuthOpen(true); }}
+              onLogout={() => {
+                void api.logout().then(() => {
+                  setUser(null);
+                  player.dispatch({ type: 'clear' });
+                });
+              }}
+              onProfileUpdated={(updated) => setUser((prev) => (prev ? { ...prev, ...updated } : updated))}
+              capabilities={capabilities}
+              installPrompt={installPrompt}
+              storageEstimate={storageEstimate}
+              appVersion={APP_VERSION}
+            />
+          )}
+
+          <footer className="footer">
+            <span>
+              SyncBeat {APP_VERSION} · music via the official YouTube IFrame player ·{' '}
+              <button type="button" className="linkbtn" onClick={() => navigate('features')}>
+                feature inventory
+              </button>
+            </span>
+            <span className="footer__limits">No downloads · no background audio · no ad removal</span>
+          </footer>
         </main>
 
-        {/* The YouTube iframe host is mounted once for the app lifetime: remounting
-            it would destroy a live player and desync the room. */}
-        <div className="yt-host" aria-hidden="true">
-          <div ref={ytHostRef} id="yt-player" />
-        </div>
-      </div>
+        {track && (
+          <MiniPlayer onOpen={openPlayer} bridge={bridge} roomPeers={room.snapshot?.peers.length ?? 0} />
+        )}
 
-      {/* Floating reactions */}
-      <div className="reaction-layer" aria-hidden="true">
-        {room.reactions.map((r, i) => (
-          <span
-            key={r.key}
-            className="reaction-float"
-            style={{
-              left: `${12 + ((i * 37) % 76)}%`,
-              ['--drift' as string]: `${((i % 2 ? 1 : -1) * (12 + (i % 5) * 8)).toFixed(0)}px`,
-              ['--spin' as string]: `${(i % 3 ? 1 : -1) * 10}deg`,
-            }}
-          >
-            {r.emoji}
-          </span>
-        ))}
-      </div>
+        <PlayerView
+          open={playerOpen}
+          onClose={closePlayer}
+          bridge={bridge}
+          lyricsAvailable={capabilities?.lyrics?.available ?? false}
+          lyricsReason={capabilities?.lyrics?.reason ?? 'No licensed lyrics source is configured.'}
+          playlists={playlists}
+          onAddToPlaylist={(playlistId) => {
+            if (!track) return;
+            void api
+              .addToPlaylist(playlistId, {
+                providerTrackId: track.providerTrackId,
+                title: track.title,
+                artist: track.artist,
+                thumbnail: track.thumbnail,
+                durationMs: track.durationMs,
+              })
+              .then((res) => room.toast(res.ok ? 'Added to playlist' : describeFailure(res.failure), res.ok ? 'info' : 'error'));
+          }}
+          liked={track ? likedKeyFor(track) || likedIds.has(track.id) : false}
+          onLike={() => track && void toggleLike(track)}
+          onOpenRooms={() => navigate('rooms')}
+          roomPeers={room.snapshot?.peers.length ?? 0}
+        />
 
-      <div className="toasts" role="status" aria-live="polite">
-        {room.toasts.map((t) => (
-          <div key={t.id} className="toast" data-kind={t.kind}>
-            <Icon name={t.kind === 'error' ? 'wow' : t.kind === 'success' ? 'check' : 'sparkle'} size={16} />
-            <span>{t.message}</span>
-            <button type="button" aria-label="Dismiss" onClick={() => room.dismissToast(t.id)} style={{ marginLeft: 4, opacity: 0.6 }}>
+        <AuthSheet
+          open={authOpen}
+          mode={authOpenMode}
+          currentUser={user}
+          onClose={() => setAuthOpen(false)}
+          onAuthed={(authed) => {
+            setUser(authed);
+            setAuthOpen(false);
+            void refreshLibrary();
+          }}
+          onModeChange={setAuthMode}
+        />
+
+        {room.toasts.map((toast) => (
+          <div key={toast.id} className={`toast toast--${toast.kind}`} role="status">
+            <span>{toast.message}</span>
+            <button type="button" className="iconbtn" onClick={() => room.dismissToast(toast.id)} aria-label="Dismiss">
               <Icon name="x" size={14} />
             </button>
           </div>
         ))}
+
       </div>
 
-      {sheet === 'join' ? <JoinSheet onClose={() => setSheet(null)} onJoin={(code) => { joinRoom(code); setSheet(null); }} /> : null}
-      {sheet === 'search' ? (
-        <SearchSheet
-          onClose={() => setSheet(null)}
-          onPick={onSearchResult}
-          onDirectLink={addFromUrl}
-          hasKey={Boolean(apiKey)}
-          onOpenSettings={() => setSheet('settings')}
-          search={(q) => searchMusic(q, apiKey)}
-        />
-      ) : null}
-      {sheet === 'invite' && snapshot ? <InviteSheet code={snapshot.code} onClose={() => setSheet(null)} /> : null}
-      {sheet === 'settings' ? (
-        <SettingsSheet
-          settings={settings}
-          onClose={() => setSheet(null)}
-          onSave={updateSettings}
-          connection={connection}
-          rtt={room.clock.rttMs}
-        />
-      ) : null}
-
+      <span className="sr-only" aria-live="polite">
+        {track ? `Now playing ${track.title} by ${track.artist}` : ''}
+      </span>
+      {likedTracks.length === 0 && null}
     </>
   );
 }
 
-export type { SyncFrame };
+export function App(): React.JSX.Element {
+  return (
+    <PlayerProvider>
+      <Shell />
+    </PlayerProvider>
+  );
+}

@@ -129,6 +129,18 @@ export function buildRouter(): Router {
     return { json: { ok: true } };
   });
 
+  /** Guest -> real account, keeping likes/playlists/history. */
+  router.post('/api/auth/upgrade', async ({ body, services, user }) => {
+    const s = services as AppServices;
+    const input = asObject(body);
+    const result = await s.auth.upgradeGuest(user!.id, {
+      email: str(input.email, 'email', { max: 200 }),
+      password: str(input.password, 'password', { min: 8, max: 200 }),
+    });
+    if ('error' in result) return { status: 400, json: { error: result.error } };
+    return { json: { ok: true } };
+  }, { auth: true });
+
   router.get('/api/me', async ({ services, user }) => {
     if (!user) return { json: { user: null } };
     const s = services as AppServices;
