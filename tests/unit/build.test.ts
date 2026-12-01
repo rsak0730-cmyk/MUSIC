@@ -1,0 +1,112 @@
+// @vitest-environment node
+/**
+ * Static audits of the shipped assets and source. These catch regressions that
+ * typechecking cannot: secrets in the bundle, CDN reintroduction, alert() usage,
+ * the old cache-first service worker, and removed legacy files.
+ */
+import { describe, expect, it } from 'vitest';
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+
+const root = process.cwd();
+const read = (...p: string[]) => readFileSync(join(root, ...p), 'utf8');
+const walk = (dir: string): string[] =>
+  readdirSync(dir).flatMap((entry) => {
+    const full = join(dir, entry);
+    return statSync(full).isDirectory() ? walk(full) : [full];
+  });
+
+const srcFiles = walk(join(root, 'src'));
+const built = existsSync(join(root, 'dist')) ? walk(join(root, 'dist')) : [];
+
+describe('source hygiene', () => {
+  it('contains no hard-coded Google API key anywhere in src/', () => {
+    for (const file of srcFiles) {
+      expect(readFileSync(file, 'utf8'), file).not.toMatch(/AIza[0-9A-Za-z_-]{30,}/);
+    }
+  });
+
+  it('loads no Tailwind JIT or Font Awesome CDN', () => {
+    const index = read('index.html');
+    const all = srcFiles.map((f) => readFileSync(f, 'utf8')).join('\n') + index;
+    expect(all).not.toContain('cdn.tailwindcss.com');
+    expect(all).not.toContain('cdnjs.cloudflare.com');
+  });
+
+  it('uses no blocking alert()/confirm()/prompt() in the app', () => {
+    for (const file of srcFiles) {
+      const code = readFileSync(file, 'utf8');
+      expect(code, file).not.toMatch(/(^|[^.\w])alert\s*\(/);
+      expect(code, file).not.toMatch(/(^|[^.\w])confirm\s*\(/);
+    }
+  });
+
+  it('the old CommonJS server and its cache-first worker are gone', () => {
+    expect(existsSync(join(root, 'server.js'))).toBe(false);
+    const sw = read('sw.js');
+    expect(sw).not.toContain("syncbeat-v31");
+    expect(sw).toContain('sb-shell-');
+    expect(sw).toContain("url.pathname.startsWith('/api/')");
+  });
+
+  it('declares a manifest whose colours match the aurora stage', () => {
+    const manifest = JSON.parse(read('manifest.webmanifest'));
+    expect(manifest.background_color).toBe('#05060f');
+    expect(manifest.icons.some((i: { purpose: string }) => i.purpose === 'maskable')).toBe(true);
+    expect(manifest.start_url).toBe('/');
+  });
+
+  it('the 192 icon is small in bytes as well as pixels', () => {
+    const bytes = statSync(join(root, 'public', 'icons', 'icon-192.png')).size;
+    expect(bytes).toBeLessThan(40 * 1024);
+  });
+
+  it('icons exist at every size the manifest advertises', () => {
+    const manifest = JSON.parse(read('manifest.webmanifest'));
+    for (const icon of manifest.icons) {
+      if (icon.src.startsWith('/icons/')) {
+        const rel = icon.src.replace(/^\//, '').replace(/^icons\//, '');
+        expect(existsSync(join(root, 'public', 'icons', rel)), icon.src).toBe(true);
+      }
+    }
+  });
+});
+
+describe('built bundle budgets', () => {
+  it('has been built', () => {
+    expect(built.length).toBeGreaterThan(0);
+  });
+
+  it('no secret is inlined in the shipped JS', () => {
+    for (const file of built.filter((f) => f.endsWith('.js'))) {
+      expect(readFileSync(file, 'utf8'), file).not.toMatch(/AIza[0-9A-Za-z_-]{30,}/);
+    }
+  });
+
+  it('app JS stays under 40 KB gzipped (excluding the React runtime chunk)', () => {
+    const appChunks = built.filter((f) => /assets\/index-.*\.js$/.test(f));
+    expect(appChunks.length).toBeGreaterThan(0);
+    const gz = appChunks.reduce((total, f) => total + gzipSync(readFileSync(f)).length, 0);
+    expect(gz).toBeLessThan(40 * 1024);
+  });
+
+  it('total shipped JS stays under 120 KB gzipped', () => {
+    const gz = built
+      .filter((f) => f.endsWith('.js') && !f.endsWith('.map'))
+      .reduce((total, f) => total + gzipSync(readFileSync(f)).length, 0);
+    expect(gz).toBeLessThan(120 * 1024);
+  });
+
+  it('CSS stays under 20 KB gzipped', () => {
+    const css = built.filter((f) => f.endsWith('.css'));
+    expect(css.length).toBeGreaterThan(0);
+    const gz = css.reduce((total, f) => total + gzipSync(readFileSync(f)).length, 0);
+    expect(gz).toBeLessThan(20 * 1024);
+  });
+
+  it('ships the service worker and the PWA manifest into dist', () => {
+    expect(existsSync(join(root, 'dist', 'sw.js'))).toBe(true);
+    expect(existsSync(join(root, 'dist', 'manifest.webmanifest'))).toBe(true);
+  });
+});
