@@ -130,7 +130,24 @@ jobs:
 
       - name: Build release APK
         working-directory: android
-        run: ./gradlew --no-daemon assembleRelease
+        run: |
+          set +e
+          ./gradlew --no-daemon --stacktrace assembleRelease > /tmp/gradle-release.log 2>&1
+          STATUS=$?
+          set -e
+          if [ $STATUS -ne 0 ]; then
+            mkdir -p ../android-artifacts
+            {
+              echo "# Gradle failure (assembleRelease)"
+              echo
+              echo '```'
+              grep -vE '^\s+at (org|com|java|jdk|kotlin|dalvik)\.' /tmp/gradle-release.log | head -120
+              echo '```'
+            } > ../android-artifacts/BUILD-FAILURE.md
+            echo "::error::assembleRelease failed"
+            exit $STATUS
+          fi
+          tail -10 /tmp/gradle-release.log
 
       - name: Verify both APKs are real and parseable
         run: |
