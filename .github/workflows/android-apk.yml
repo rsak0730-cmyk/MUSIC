@@ -89,7 +89,26 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          # Capture the Gradle log so a failure is diagnosable from the repo:
+          # the Actions log blob is not always reachable from a build agent.
+          set +e
+          ./gradlew --no-daemon --stacktrace assembleDebug > /tmp/gradle-debug.log 2>&1
+          STATUS=$?
+          set -e
+          if [ $STATUS -ne 0 ]; then
+            mkdir -p ../android-artifacts
+            {
+              echo "# Gradle failure (assembleDebug)"
+              echo
+              echo '```'
+              tail -120 /tmp/gradle-debug.log
+              echo '```'
+            } > ../android-artifacts/BUILD-FAILURE.md
+            tail -60 /tmp/gradle-debug.log
+            echo "::error::assembleDebug failed (see android-artifacts/BUILD-FAILURE.md)"
+            exit $STATUS
+          fi
+          tail -20 /tmp/gradle-debug.log
 
       - name: Build release APK
         working-directory: android
@@ -151,6 +170,15 @@ jobs:
             git commit -m "build(android): APK artifacts for ${GITHUB_SHA:0:7} [skip ci]"
             git push
           fi
+
+      - name: Commit failure diagnostics
+        if: failure()
+        run: |
+          git config user.name  "syncbeat-ci"
+          git config user.email "ci@syncbeat.invalid"
+          git add -f android-artifacts/ 2>/dev/null || true
+          git commit -m "build(android): failure diagnostics for ${GITHUB_SHA:0:7} [skip ci]" || true
+          git push || true
 
       - name: Attach to a release on tags
         if: startsWith(github.ref, 'refs/tags/v')
