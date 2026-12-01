@@ -210,6 +210,9 @@ jobs:
         run: |
           git config user.name  "syncbeat-ci"
           git config user.email "ci@syncbeat.invalid"
+          # A stale failure report next to freshly built APKs reads as if the
+          # build were broken. A successful run clears it.
+          rm -f android-artifacts/BUILD-FAILURE.md
           git add -f android-artifacts/
           if git diff --cached --quiet; then
             echo "APKs unchanged; nothing to commit."
