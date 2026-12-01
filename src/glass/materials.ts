@@ -90,14 +90,3 @@ export const GLASS_MATERIALS: Record<GlassMaterialName, GlassMaterialSpec> = {
     blur: 0,
   },
 };
-
-/** CSS custom properties so the DOM shell can echo the same numbers. */
-export const MATERIAL_CSS_VARS = {} as Record<GlassMaterialName, Record<string, string>>;
-for (const name of Object.keys(GLASS_MATERIALS) as GlassMaterialName[]) {
-  const spec = GLASS_MATERIALS[name];
-  MATERIAL_CSS_VARS[name] = {
-    '--glass-thickness': `${spec.thickness}px`,
-    '--glass-radius': `${spec.radius}px`,
-    '--glass-dispersion': `${spec.dispersion}`,
-  };
-}

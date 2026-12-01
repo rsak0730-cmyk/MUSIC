@@ -102,3 +102,75 @@ export function useMaterialSettings(settings: {
     root.style.removeProperty('--accent-strong');
   }
 }
+
+/**
+ * Feeds the current cover to the renderer so the glass refracts the artwork
+ * itself, not just the aurora.
+ *
+ * The DOM already displays the cover; this uploads the *same image* and tells
+ * the shader where it sits, so the backdrop canvas agrees with the page. The
+ * image is loaded with `crossOrigin='anonymous'` because a tainted image cannot
+ * be uploaded to WebGL; on failure nothing breaks, the aurora stays behind the
+ * glass instead.
+ *
+ * Position is re-measured on scroll/resize at most once per frame and is
+ * expressed in device-independent viewport fractions, which is what the shader
+ * expects.
+ */
+export function useArtworkTexture(url: string | null | undefined): void {
+  const { active, setArtwork } = useGlass();
+
+  useEffect(() => {
+    if (!active) return;
+    if (!url) {
+      setArtwork(null);
+      return;
+    }
+
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.decoding = 'async';
+
+    const place = (): void => {
+      if (cancelled) return;
+      const el = document.querySelector<HTMLElement>('[data-artwork-focus]');
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 2) return;
+      setArtwork(img, {
+        x: rect.left / window.innerWidth,
+        y: rect.top / window.innerHeight,
+        w: rect.width / window.innerWidth,
+        h: rect.height / window.innerHeight,
+      });
+    };
+
+    img.onload = () => {
+      if (cancelled) return;
+      place();
+    };
+    img.onerror = () => {
+      if (!cancelled) setArtwork(null);
+    };
+    img.src = url;
+
+    let frame = 0;
+    const onMove = (): void => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (img.complete && img.naturalWidth > 0) place();
+      });
+    };
+    window.addEventListener('scroll', onMove, { passive: true });
+    window.addEventListener('resize', onMove, { passive: true });
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('scroll', onMove);
+      window.removeEventListener('resize', onMove);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [url, active, setArtwork]);
+}

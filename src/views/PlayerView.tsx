@@ -143,7 +143,9 @@ export function PlayerView(props: PlayerViewProps): React.JSX.Element | null {
                 layout
                 transition={reduce ? { duration: 0 } : { type: 'spring', stiffness: 260, damping: 30 }}
               >
-                <Artwork src={track.thumbnail} size={340} radius={26} className="player__artimg" />
+                <span data-artwork-focus>
+                  <Artwork src={track.thumbnail} size={340} radius={26} className="player__artimg" />
+                </span>
                 <span className="player__artglow" aria-hidden="true" />
               </motion.div>
 

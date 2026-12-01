@@ -188,45 +188,6 @@ void main() {
 }
 `;
 
-/** Blur used when a backdrop must be softened (never as the refractor). */
-export const GAUSS_FRAGMENT = /* glsl */ `#version 300 es
-precision highp float;
-in vec2 vUv;
-out vec4 outColor;
-uniform sampler2D uSource;
-uniform vec2 uTexel;
-uniform float uRadius;
-void main() {
-  vec3 sum = vec3(0.0);
-  float total = 0.0;
-  for (int i = -6; i <= 6; i++) {
-    float w = exp(-float(i * i) / 18.0);
-    sum += texture(uSource, vUv + vec2(float(i) * uTexel.x * uRadius, 0.0)).rgb * w;
-    total += w;
-  }
-  outColor = vec4(sum / total, 1.0);
-}
-`;
-
-export const GAUSS_BLUR_VERTICAL = /* glsl */ `#version 300 es
-precision highp float;
-in vec2 vUv;
-out vec4 outColor;
-uniform sampler2D uSource;
-uniform vec2 uTexel;
-uniform float uRadius;
-void main() {
-  vec3 sum = vec3(0.0);
-  float total = 0.0;
-  for (int i = -6; i <= 6; i++) {
-    float w = exp(-float(i * i) / 18.0);
-    sum += texture(uSource, vUv + vec2(0.0, float(i) * uTexel.y * uRadius)).rgb * w;
-    total += w;
-  }
-  outColor = vec4(sum / total, 1.0);
-}
-`;
-
 /* --------------------------------------------------------------------------
    Backdrop painter. The aurora is drawn *in GLSL* into the refraction texture
    so the glass bends genuine structure (soft masses + a fine grain) rather than
@@ -247,6 +208,9 @@ uniform vec3  uAccentB;
 uniform vec3  uAccentC;
 uniform vec2  uArtCenter;   // normalised focus of the current artwork
 uniform float uFocus;       // 0..1 how much the artwork should dominate
+uniform sampler2D uArt;     // the current cover, uploaded live
+uniform vec4  uArtRect;     // x, y, w, h in normalised viewport space
+uniform float uHasArt;      // 0 when nothing is playing
 
 float hash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -300,6 +264,21 @@ void main() {
   // Artwork focus: a soft pool of the dominant colour behind the hero art.
   float artD = length((uv - uArtCenter) * vec2(aspect, 1.0));
   col += uAccentA * pow(max(0.0, 1.0 - artD * 1.15), 3.0) * uFocus * 0.55;
+
+  // The current cover, placed where the DOM draws it. This is the piece that
+  // makes refraction legible: artwork has edges, text and faces, which is
+  // exactly the structure a displaced sample reveals.
+  if (uHasArt > 0.5) {
+    vec2 artUv = (uv - uArtRect.xy) / max(uArtRect.zw, vec2(1e-4));
+    if (artUv.x > 0.0 && artUv.x < 1.0 && artUv.y > 0.0 && artUv.y < 1.0) {
+      vec3 art = texture(uArt, vec2(artUv.x, 1.0 - artUv.y)).rgb;
+      // Feathered edge so the cover melts into the aurora rather than sitting
+      // on it like a sticker.
+      vec2 edge = smoothstep(0.0, 0.06, artUv) * smoothstep(0.0, 0.06, 1.0 - artUv);
+      float feather = edge.x * edge.y;
+      col = mix(col, art, feather * 0.9);
+    }
+  }
 
   // Fine grain — this is the high-frequency content that makes refraction read
   // as light bending rather than colour smearing.

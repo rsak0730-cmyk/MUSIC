@@ -91,6 +91,25 @@ describe('built bundle budgets', () => {
     expect(gz).toBeLessThan(40 * 1024);
   });
 
+  it('keeps GLSL comments out of the shipped bundle', () => {
+    // The documented shaders live in glassShader.ts; scripts/strip-shaders.mjs
+    // generates a comment-free twin that production imports instead. Comments
+    // were 40% of the shader payload, and they are the reason this budget is
+    // reachable at all — so the guarantee is asserted, not assumed.
+    const js = built
+      .filter((f) => f.endsWith('.js') && !f.endsWith('.map'))
+      .map((f) => readFileSync(f, 'utf8'))
+      .join('\n');
+    const shaders = [...js.matchAll(/`(#version 300 es[\s\S]*?)`/g)].map((m) => m[1] ?? '');
+    expect(shaders.length).toBeGreaterThanOrEqual(3);
+    for (const shader of shaders) {
+      expect(shader, 'GLSL comment leaked into the bundle').not.toMatch(/\/\/|\/\*/);
+      expect(shader.startsWith('#version 300 es')).toBe(true);
+      expect(shader.match(/{/g)?.length).toBe(shader.match(/}/g)?.length);
+      expect(shader).toMatch(/void main\(\)/);
+    }
+  });
+
   it('total shipped JS stays under 160 KB gzipped', () => {
     // Measured floor: react-dom-client.production.js alone is ~109 KB gzipped
     // (verified directly from node_modules), so a React 19 app cannot ship

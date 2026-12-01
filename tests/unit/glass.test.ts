@@ -10,20 +10,12 @@
 
 import { describe, expect, it } from 'vitest';
 import { parser } from '@shaderfrog/glsl-parser';
-import {
-  BACKDROP_FRAGMENT,
-  GAUSS_BLUR_VERTICAL,
-  GAUSS_FRAGMENT,
-  GLASS_FRAGMENT,
-  GLASS_VERTEX,
-} from '@/glass/glassShader';
-import { GLASS_MATERIALS, MATERIAL_CSS_VARS, type GlassMaterialName } from '@/glass/materials';
+import { BACKDROP_FRAGMENT, GLASS_FRAGMENT, GLASS_VERTEX } from '@/glass/glassShader';
+import { GLASS_MATERIALS, type GlassMaterialName } from '@/glass/materials';
 
 const SHADERS = {
   GLASS_VERTEX,
   GLASS_FRAGMENT,
-  GAUSS_FRAGMENT,
-  GAUSS_BLUR_VERTICAL,
   BACKDROP_FRAGMENT,
 } as const;
 
@@ -47,7 +39,6 @@ describe('glass shaders', () => {
   it('fragment shader writes exactly one output for the right stage', () => {
     expect(GLASS_FRAGMENT).toMatch(/out vec4 outColor;/);
     expect(GLASS_FRAGMENT).toMatch(/outColor\s*=/);
-    expect(GAUSS_FRAGMENT).toMatch(/out vec4 outColor;/);
     expect(BACKDROP_FRAGMENT).toMatch(/out vec4 outColor;/);
   });
 
@@ -134,6 +125,33 @@ describe('backdrop painter', () => {
   });
 });
 
+describe('artwork in the refraction source', () => {
+  it('the backdrop shader composites the current cover as a real texture', () => {
+    expect(BACKDROP_FRAGMENT).toMatch(/uniform sampler2D uArt;/);
+    expect(BACKDROP_FRAGMENT).toMatch(/texture\(uArt,/);
+    expect(BACKDROP_FRAGMENT).toMatch(/uArtRect/);
+    expect(BACKDROP_FRAGMENT).toMatch(/uHasArt/);
+  });
+
+  it('feathers the cover edge so it melts into the aurora', () => {
+    expect(BACKDROP_FRAGMENT).toMatch(/smoothstep\(0\.0, 0\.06, artUv\)/);
+    expect(BACKDROP_FRAGMENT).toMatch(/feather \* 0\.9/);
+  });
+
+  it('flips the artwork y-axis to match WebGL texture space', () => {
+    // DOM rects are top-down; GL textures are bottom-up. Getting this wrong
+    // shows the cover upside down through the glass.
+    expect(BACKDROP_FRAGMENT).toMatch(/vec2\(artUv\.x, 1\.0 - artUv\.y\)/);
+  });
+
+  it('the glass fragment samples the composed backdrop, not the raw cover', () => {
+    // Glass must bend what is behind it; sampling the cover directly would
+    // detach the refraction from the page.
+    expect(GLASS_FRAGMENT).toMatch(/uniform sampler2D uBackdrop;/);
+    expect(GLASS_FRAGMENT).not.toMatch(/sampler2D uArt/);
+  });
+});
+
 describe('material library', () => {
   const names = Object.keys(GLASS_MATERIALS) as GlassMaterialName[];
 
@@ -171,12 +189,6 @@ describe('material library', () => {
     expect(GLASS_MATERIALS.nav.transmission).toBeGreaterThan(0.9);
   });
 
-  it('publishes the same numbers to CSS for the fallback material', () => {
-    for (const name of names) {
-      expect(MATERIAL_CSS_VARS[name]['--glass-thickness']).toBe(`${GLASS_MATERIALS[name].thickness}px`);
-      expect(MATERIAL_CSS_VARS[name]['--glass-radius']).toBe(`${GLASS_MATERIALS[name].radius}px`);
-    }
-  });
 });
 
 /* ============================================================================

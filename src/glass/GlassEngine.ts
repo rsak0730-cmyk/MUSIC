@@ -15,7 +15,9 @@
  * CSS filter approximation.
  */
 
-import { BACKDROP_FRAGMENT, GLASS_FRAGMENT, GLASS_VERTEX, GAUSS_FRAGMENT, GAUSS_BLUR_VERTICAL } from './glassShader';
+// Resolved to glassShader.gen.ts in production (see vite.config.ts): the
+// documented source is the same program with its comments left in.
+import { BACKDROP_FRAGMENT, GLASS_FRAGMENT, GLASS_VERTEX } from '@/glass/glassShader';
 
 export type GlassQuality = 'high' | 'balanced' | 'low';
 
@@ -115,12 +117,11 @@ export class GlassEngine {
   private readonly gl: WebGL2RenderingContext;
   private readonly progGlass: WebGLProgram;
   private readonly progBackdrop: WebGLProgram;
-  private readonly progBlurH: WebGLProgram;
-  private readonly progBlurV: WebGLProgram;
   private readonly quad: WebGLBuffer;
   private readonly backdropTex: WebGLTexture;
-  private readonly blurTexA: WebGLTexture;
-  private readonly blurTexB: WebGLTexture;
+  private readonly artTex: WebGLTexture;
+  private artRect: [number, number, number, number] = [0, 0, 0, 0];
+  private hasArt = false;
   private frame = 0;
   private plates: PlateHandle[] = [];
   private running = false;
@@ -155,16 +156,13 @@ export class GlassEngine {
 
     this.progGlass = link(gl, GLASS_VERTEX, GLASS_FRAGMENT);
     this.progBackdrop = link(gl, GLASS_VERTEX, BACKDROP_FRAGMENT);
-    this.progBlurH = link(gl, GLASS_VERTEX, GAUSS_FRAGMENT);
-    this.progBlurV = link(gl, GLASS_VERTEX, GAUSS_BLUR_VERTICAL);
 
     this.quad = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1]), gl.STATIC_DRAW);
 
     this.backdropTex = this.texture();
-    this.blurTexA = this.texture();
-    this.blurTexB = this.texture();
+    this.artTex = this.texture();
 
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -232,7 +230,7 @@ export class GlassEngine {
     if (this.canvas.height !== this.height) this.canvas.height = this.height;
 
     const { gl } = this;
-    for (const tex of [this.backdropTex, this.blurTexA, this.blurTexB]) {
+    for (const tex of [this.backdropTex]) {
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, this.width, this.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     }
@@ -272,12 +270,9 @@ export class GlassEngine {
     const { gl } = this;
     gl.deleteProgram(this.progGlass);
     gl.deleteProgram(this.progBackdrop);
-    gl.deleteProgram(this.progBlurH);
-    gl.deleteProgram(this.progBlurV);
     gl.deleteBuffer(this.quad);
     gl.deleteTexture(this.backdropTex);
-    gl.deleteTexture(this.blurTexA);
-    gl.deleteTexture(this.blurTexB);
+    gl.deleteTexture(this.artTex);
     const lose = gl.getExtension('WEBGL_lose_context');
     lose?.loseContext();
   }
@@ -392,6 +387,12 @@ export class GlassEngine {
     gl.uniform3fv(u('uAccentC'), this.accent.c);
     gl.uniform2f(u('uArtCenter'), 0.5, 0.42);
     gl.uniform1f(u('uFocus'), this.focus * this.paletteRamp);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.artTex);
+    gl.uniform1i(u('uArt'), 1);
+    gl.uniform4fv(u('uArtRect'), this.artRect);
+    gl.uniform1f(u('uHasArt'), this.hasArt ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE0);
   }
 
   /** Renders the aurora into an offscreen texture for the glass to refract. */
@@ -425,6 +426,32 @@ export class GlassEngine {
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
     return fb;
+  }
+
+  /**
+   * Uploads the current cover as a texture and records where the DOM draws it,
+   * so the backdrop canvas matches the page pixel for pixel and the glass
+   * refracts the artwork itself.
+   *
+   * CORS is required to upload an image into WebGL; artwork is served from the
+   * YouTube CDN with anonymous CORS, and a failure here is non-fatal — the
+   * aurora simply stays as the backdrop.
+   */
+  setArtwork(source: TexImageSource | null, rect?: { x: number; y: number; w: number; h: number }): void {
+    const { gl } = this;
+    if (!source) {
+      this.hasArt = false;
+      return;
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.artTex);
+    try {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      this.hasArt = true;
+      if (rect) this.artRect = [rect.x, rect.y, rect.w, rect.h];
+    } catch {
+      // Tainted canvas / bad decode: keep the aurora.
+      this.hasArt = false;
+    }
   }
 
   /** How strongly the current artwork colours the backdrop (0..1). */

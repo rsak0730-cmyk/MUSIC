@@ -11,7 +11,7 @@
     "dev": "concurrently -k -n web,ws -c cyan,magenta \"vite\" \"node --watch server/index.ts\"",
     "dev:web": "vite",
     "dev:server": "node server/index.ts",
-    "build": "tsc --noEmit && vite build",
+    "build": "node scripts/strip-shaders.mjs && tsc --noEmit && vite build",
     "preview": "vite preview",
     "start": "node server/index.ts",
     "typecheck": "tsc --noEmit",

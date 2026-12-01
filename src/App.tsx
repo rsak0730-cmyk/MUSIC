@@ -28,7 +28,7 @@ import { PlayerView, MiniPlayer } from '@/views/PlayerView';
 import { PlayerProvider, usePlayer, currentTrack } from '@/store/player';
 import { usePlayerBridge } from '@/hooks/usePlayerBridge';
 import { useRoom } from '@/hooks/useRoom';
-import { useMaterialSettings, useSpecularTracking } from '@/hooks/useGlass';
+import { useArtworkTexture, useMaterialSettings, useSpecularTracking } from '@/hooks/useGlass';
 import { useRouter, type RouteName } from '@/lib/router';
 import { api, describeFailure, type PlaylistDto, type ProviderReport, type SearchHit, type TrackDto, type UserDto } from '@/lib/api';
 import { loadSettings, rememberRoom, saveSettings, type Settings } from '@/lib/settings';
@@ -115,6 +115,7 @@ function Shell(): React.JSX.Element {
     accentRgb: bridge.accent?.rgb ?? null,
   });
   useSpecularTracking(settings.glass !== 'off' && settings.motion === 'full');
+  useArtworkTexture(track?.thumbnail ?? null);
 
   const patchSettings = useCallback((patch: Partial<Settings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));

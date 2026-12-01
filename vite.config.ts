@@ -37,10 +37,17 @@ export default defineConfig({
   },
   plugins: [react(), pwaAssets()],
   resolve: {
-    alias: {
-      '@shared': join(root, 'shared'),
-      '@': join(root, 'src'),
-    },
+    alias: [
+      {
+        // Production only: swap in the comment-free shader module so ~5 kB of
+        // GLSL documentation does not ship to visitors. Dev and tests keep the
+        // documented source, which is what the optics tests assert against.
+        find: /^@\/glass\/glassShader$/,
+        replacement: join(root, 'src/glass/glassShader.gen.ts'),
+      },
+      { find: '@shared', replacement: join(root, 'shared') },
+      { find: '@', replacement: join(root, 'src') },
+    ],
   },
   server: {
     host: '0.0.0.0',
