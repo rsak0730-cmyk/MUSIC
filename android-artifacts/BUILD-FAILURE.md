@@ -1,124 +1,108 @@
 # Gradle failure (assembleRelease)
 
 ```
-To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.14.3/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
-Daemon will be stopped at the end of the build 
+* What went wrong:
+Execution failed for task ':app:lintVitalRelease'.
+> Lint found fatal errors while assembling a release target.
+  
+  Fix the issues identified by lint, or create a baseline to see only new errors.
+  To create a baseline, run `gradlew updateLintBaseline` after adding the following to the module's build.gradle file:
+  ```
+  android {
+      lint {
+          baseline = file("lint-baseline.xml")
+      }
+  }
+  ```
+  For more details, see https://developer.android.com/studio/write/lint#snapshot
+  
+  Lint found 10 errors. First failure:
+  
+  /home/runner/work/MUSIC/MUSIC/android/app/src/main/res/drawable-land-hdpi/splash_bg.png: Error: The drawable "splash_bg" in drawable-land-hdpi has no declaration in the base drawable folder or in a drawable-densitydpi folder; this can lead to crashes when the drawable is queried in a configuration that does not match this qualifier [MissingDefaultResource]
+  
+  The full lint text report is located at:
+    /home/runner/work/MUSIC/MUSIC/android/app/build/intermediates/lint_vital_intermediate_text_report/release/lintVitalReportRelease/lint-results-release.txt
 
-> Configure project :app
-WARNING: Using flatDir should be avoided because it doesn't support any meta-data formats.
+* Try:
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
 
-> Configure project :capacitor-cordova-android-plugins
-WARNING: Using flatDir should be avoided because it doesn't support any meta-data formats.
+* Exception is:
+org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:lintVitalRelease'.
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.lambda$executeIfValid$1(ExecuteActionsTaskExecuter.java:130)
+	at org.gradle.internal.Try$Failure.ifSuccessfulOrElse(Try.java:293)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:128)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:116)
+	at org.gradle.api.internal.tasks.execution.ProblemsTaskPathTrackingTaskExecuter.execute(ProblemsTaskPathTrackingTaskExecuter.java:41)
+	at org.gradle.api.internal.tasks.execution.FinalizePropertiesTaskExecuter.execute(FinalizePropertiesTaskExecuter.java:46)
+	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+	at org.gradle.api.internal.tasks.execution.SkipTaskWithNoActionsExecuter.execute(SkipTaskWithNoActionsExecuter.java:57)
+	at org.gradle.api.internal.tasks.execution.SkipOnlyIfTaskExecuter.execute(SkipOnlyIfTaskExecuter.java:74)
+	at org.gradle.api.internal.tasks.execution.CatchExceptionTaskExecuter.execute(CatchExceptionTaskExecuter.java:36)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.executeTask(EventFiringTaskExecuter.java:77)
+```
 
-> Task :app:preBuild UP-TO-DATE
-> Task :app:preReleaseBuild UP-TO-DATE
-> Task :app:mergeReleaseJniLibFolders
-> Task :capacitor-android:preBuild UP-TO-DATE
-> Task :capacitor-android:preReleaseBuild UP-TO-DATE
-> Task :capacitor-android:mergeReleaseJniLibFolders
-> Task :capacitor-android:mergeReleaseNativeLibs NO-SOURCE
-> Task :capacitor-app:preBuild UP-TO-DATE
-> Task :capacitor-app:preReleaseBuild UP-TO-DATE
-> Task :capacitor-android:copyReleaseJniLibsProjectOnly
-> Task :capacitor-app:mergeReleaseJniLibFolders
-> Task :capacitor-app:mergeReleaseNativeLibs NO-SOURCE
-> Task :capacitor-cordova-android-plugins:preBuild UP-TO-DATE
-> Task :capacitor-cordova-android-plugins:preReleaseBuild UP-TO-DATE
-> Task :capacitor-app:copyReleaseJniLibsProjectOnly
-> Task :capacitor-cordova-android-plugins:mergeReleaseJniLibFolders
-> Task :capacitor-cordova-android-plugins:mergeReleaseNativeLibs NO-SOURCE
-> Task :capacitor-haptics:preBuild UP-TO-DATE
-> Task :capacitor-haptics:preReleaseBuild UP-TO-DATE
-> Task :capacitor-cordova-android-plugins:copyReleaseJniLibsProjectOnly
-> Task :capacitor-haptics:mergeReleaseJniLibFolders
-> Task :capacitor-haptics:mergeReleaseNativeLibs NO-SOURCE
-> Task :capacitor-keyboard:preBuild UP-TO-DATE
-> Task :capacitor-keyboard:preReleaseBuild UP-TO-DATE
-> Task :capacitor-haptics:copyReleaseJniLibsProjectOnly
-> Task :capacitor-keyboard:mergeReleaseJniLibFolders
-> Task :capacitor-keyboard:mergeReleaseNativeLibs NO-SOURCE
-> Task :capacitor-network:preBuild UP-TO-DATE
-> Task :capacitor-network:preReleaseBuild UP-TO-DATE
-> Task :capacitor-keyboard:copyReleaseJniLibsProjectOnly
-> Task :capacitor-network:mergeReleaseJniLibFolders
-> Task :capacitor-network:mergeReleaseNativeLibs NO-SOURCE
-> Task :capacitor-preferences:preBuild UP-TO-DATE
-> Task :capacitor-preferences:preReleaseBuild UP-TO-DATE
-> Task :capacitor-network:copyReleaseJniLibsProjectOnly
-> Task :capacitor-preferences:mergeReleaseJniLibFolders
-> Task :capacitor-preferences:mergeReleaseNativeLibs NO-SOURCE
-> Task :capacitor-splash-screen:preBuild UP-TO-DATE
-> Task :capacitor-preferences:copyReleaseJniLibsProjectOnly
-> Task :capacitor-splash-screen:preReleaseBuild UP-TO-DATE
-> Task :capacitor-splash-screen:mergeReleaseJniLibFolders
-> Task :capacitor-splash-screen:mergeReleaseNativeLibs NO-SOURCE
-> Task :capacitor-status-bar:preBuild UP-TO-DATE
-> Task :capacitor-status-bar:preReleaseBuild UP-TO-DATE
-> Task :capacitor-splash-screen:copyReleaseJniLibsProjectOnly
-> Task :capacitor-status-bar:mergeReleaseJniLibFolders
-> Task :capacitor-status-bar:mergeReleaseNativeLibs NO-SOURCE
-> Task :capacitor-status-bar:copyReleaseJniLibsProjectOnly
-> Task :capacitor-android:generateReleaseResValues
-> Task :app:mergeReleaseNativeLibs NO-SOURCE
-> Task :app:stripReleaseDebugSymbols NO-SOURCE
-> Task :app:extractReleaseNativeSymbolTables NO-SOURCE
-> Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
-> Task :capacitor-android:generateReleaseResources
-> Task :capacitor-android:packageReleaseResources
-> Task :capacitor-android:processReleaseNavigationResources
-> Task :capacitor-app:generateReleaseResValues
-> Task :capacitor-android:javaPreCompileRelease
-> Task :capacitor-app:generateReleaseResources
-> Task :capacitor-app:packageReleaseResources
-> Task :capacitor-app:processReleaseNavigationResources
-> Task :capacitor-haptics:generateReleaseResValues
-> Task :capacitor-haptics:generateReleaseResources
-> Task :capacitor-app:javaPreCompileRelease
-> Task :capacitor-haptics:packageReleaseResources
-> Task :capacitor-haptics:processReleaseNavigationResources
-> Task :capacitor-app:parseReleaseLocalResources
-> Task :capacitor-haptics:javaPreCompileRelease
-> Task :capacitor-haptics:parseReleaseLocalResources
-> Task :capacitor-android:parseReleaseLocalResources
-> Task :capacitor-keyboard:generateReleaseResValues
-> Task :capacitor-keyboard:generateReleaseResources
-> Task :capacitor-keyboard:packageReleaseResources
-> Task :capacitor-keyboard:processReleaseNavigationResources
-> Task :capacitor-app:generateReleaseRFile
-> Task :capacitor-haptics:generateReleaseRFile
-> Task :capacitor-android:generateReleaseRFile
-> Task :capacitor-keyboard:javaPreCompileRelease
-> Task :capacitor-keyboard:parseReleaseLocalResources
+Full log excerpt:
+```
+	at org.gradle.internal.execution.steps.AbstractSkipEmptyWorkStep.execute(AbstractSkipEmptyWorkStep.java:36)
+	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsStartedStep.execute(MarkSnapshottingInputsStartedStep.java:38)
+	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:36)
+	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.execute(LoadPreviousExecutionStateStep.java:23)
+	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.execute(HandleStaleOutputsStep.java:75)
+	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.execute(HandleStaleOutputsStep.java:41)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.lambda$execute$0(AssignMutableWorkspaceStep.java:35)
+	at org.gradle.api.internal.tasks.execution.TaskExecution$4.withWorkspace(TaskExecution.java:289)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:31)
+	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.execute(AssignMutableWorkspaceStep.java:22)
+	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:40)
+	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:23)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.lambda$execute$2(ExecuteWorkBuildOperationFiringStep.java:67)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:67)
+	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:39)
+	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:46)
+	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:34)
+	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:48)
+	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:35)
+	at org.gradle.internal.execution.impl.DefaultExecutionEngine$1.execute(DefaultExecutionEngine.java:64)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:127)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:116)
+	at org.gradle.api.internal.tasks.execution.ProblemsTaskPathTrackingTaskExecuter.execute(ProblemsTaskPathTrackingTaskExecuter.java:41)
+	at org.gradle.api.internal.tasks.execution.FinalizePropertiesTaskExecuter.execute(FinalizePropertiesTaskExecuter.java:46)
+	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+	at org.gradle.api.internal.tasks.execution.SkipTaskWithNoActionsExecuter.execute(SkipTaskWithNoActionsExecuter.java:57)
+	at org.gradle.api.internal.tasks.execution.SkipOnlyIfTaskExecuter.execute(SkipOnlyIfTaskExecuter.java:74)
+	at org.gradle.api.internal.tasks.execution.CatchExceptionTaskExecuter.execute(CatchExceptionTaskExecuter.java:36)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.executeTask(EventFiringTaskExecuter.java:77)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:55)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:52)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:210)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:205)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:54)
+	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter.execute(EventFiringTaskExecuter.java:52)
+	at org.gradle.execution.plan.LocalTaskNodeExecutor.execute(LocalTaskNodeExecutor.java:42)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:331)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:318)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.lambda$execute$0(DefaultTaskExecutionGraph.java:314)
+	at org.gradle.internal.operations.CurrentBuildOperationRef.with(CurrentBuildOperationRef.java:85)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:314)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:303)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.execute(DefaultPlanExecutor.java:459)
+	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.run(DefaultPlanExecutor.java:376)
+	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)
+	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:48)
 
-> Task :capacitor-android:compileReleaseJavaWithJavac
-Note: Some input files use unchecked or unsafe operations.
-Note: Recompile with -Xlint:unchecked for details.
 
-> Task :capacitor-network:generateReleaseResValues
-> Task :capacitor-keyboard:generateReleaseRFile
-> Task :capacitor-network:generateReleaseResources
-> Task :capacitor-android:bundleLibCompileToJarRelease
-> Task :capacitor-network:packageReleaseResources
-> Task :capacitor-app:compileReleaseJavaWithJavac
-> Task :capacitor-app:bundleLibRuntimeToDirRelease
-> Task :capacitor-haptics:compileReleaseJavaWithJavac
-> Task :capacitor-haptics:bundleLibRuntimeToDirRelease
-> Task :capacitor-keyboard:compileReleaseJavaWithJavac
-> Task :capacitor-keyboard:bundleLibRuntimeToDirRelease
-> Task :capacitor-network:processReleaseNavigationResources
-> Task :capacitor-network:parseReleaseLocalResources
-> Task :capacitor-network:generateReleaseRFile
-> Task :capacitor-network:javaPreCompileRelease
-> Task :capacitor-network:compileReleaseJavaWithJavac
-> Task :capacitor-network:bundleLibRuntimeToDirRelease
-> Task :capacitor-preferences:generateReleaseResValues
-> Task :capacitor-preferences:generateReleaseResources
-> Task :capacitor-preferences:packageReleaseResources
-> Task :capacitor-preferences:processReleaseNavigationResources
-> Task :capacitor-preferences:parseReleaseLocalResources
-> Task :capacitor-splash-screen:generateReleaseResValues
-> Task :capacitor-preferences:javaPreCompileRelease
-> Task :capacitor-preferences:generateReleaseRFile
-> Task :capacitor-splash-screen:generateReleaseResources
-> Task :capacitor-preferences:compileReleaseJavaWithJavac
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/8.14.3/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD FAILED in 53s
+403 actionable tasks: 394 executed, 9 up-to-date
 ```
