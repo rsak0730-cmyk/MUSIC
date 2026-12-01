@@ -1,0 +1,18 @@
+name: android-apk
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe runner toolchain
+        run: |
+          echo "runner: $RUNNER_OS $RUNNER_ARCH"
+          java -version 2>&1 | head -3 || echo "no java"
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          ls "${ANDROID_HOME:-/nonexistent}" 2>/dev/null | head -5 || true
