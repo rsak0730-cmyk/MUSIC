@@ -267,3 +267,32 @@ If the Chromium download is blocked in this sandbox, I will say so explicitly, r
 3. **Visual direction** — keep the amber "SyncBeat" identity, or move to a cool aurora glass, or artwork-adaptive by default?
 
 Answers at the end of this turn unblock Phase 0; the plan above is what I will execute.
+
+---
+
+## Execution log (what was actually shipped)
+
+| Phase | Status | Evidence |
+|---|---|---|
+| 0 Foundations & safety net | ✅ done | `581db2a` — typed protocol, pure room domain + registry, hardening (validation, token bucket, heartbeat, TTL, origin check, CSP), `/api/config`, static SPA serving. 86 → later 115 tests. |
+| 1 Tokens, typography, layout | ✅ done | `5524877` — oklch token layer, 3 palettes, self-hosted Inter, SVG icon sprite, Tailwind/FA CDNs removed, aurora stage + grain. |
+| 2 Glass material system | ✅ done | `5524877` — 4-layer `.glass` (frost → SVG bevel → specular → edge), tiers, `@supports`, Full/Lite/Off + reduced-transparency, `contain: paint`, one shared filter set. |
+| 3 Home experience | ✅ done | hero, name field, host/join, deep-link `?room=`, recent rooms, live conn chip with RTT, invite sheet with copyable link. |
+| 4 Stage & transport | ✅ done | artwork lens + palette extraction, transport dock, custom slider w/ `aria-valuetext`, keyboard shortcuts, drift telemetry pill, `useAudioSync` engine, MediaSession **not** implemented (see gaps). |
+| 5 Queue, search, peers, chat | ✅ mostly | queue add/remove/play-now, search sheet (keyless link path + keyed search), peer presence with RTT + crown, chat, 6-emoji reactions with float overlay, host migration. Queue **reorder** and kick are protocol-supported but not yet surfaced in the UI. |
+| 6 Settings & personalisation | ✅ done | palette, glass quality, motion, haptics, API key, server URL, reset; toast system; empty states. |
+| 7 PWA / offline / perf | ✅ done | SW v2 (network-first shell, immutable assets, `/api` bypass), manifest v2 (maskable, shortcuts), icons 545 KB → 10 KB, budgets enforced by `build.test.ts` (18.4 KB gz app JS, 10.4 KB gz CSS). |
+| 8 Release | ⏳ pending | commits are on `arena/c8719c38-music`; no PR opened (awaiting your go-ahead). |
+
+### Known gaps (deliberate, not oversights)
+
+1. **Browser E2E was not executed** — Chromium cannot be installed in this sandbox
+   (CDN blocked; bundled Chromium lacks `libnss3`/`libnspr4`; apt unavailable). The
+   specs are committed and reviewed; see `docs/TESTING.md`.
+2. **MediaSession** (lock-screen controls) — deferred; requires the YouTube iframe's
+   media pipeline, which does not expose a trustworthy hook without a second audio path.
+3. **Queue reorder / kick** — server and domain support `QUEUE_MOVE` and role removal;
+   UI wiring is a small follow-up.
+4. **Room persistence** — in-memory by design; a restart clears rooms (documented in SECURITY.md).
+5. **`motion` dependency is installed but unused** — springs are CSS; the package can be
+   dropped from `package.json` to keep the tree honest (one-line change).
