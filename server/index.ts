@@ -915,6 +915,11 @@ function setSecurityHeaders(res: ServerResponse): void {
     'Permissions-Policy',
     'camera=(), microphone=(), geolocation=(), interest-cohort=(), payment=()',
   );
+  // Embedding: `ALLOW_EMBEDDING=1` relaxes frame-ancestors for a development or
+  // preview host that frames the app from a different origin. Set only there —
+  // in production the safe default stands.
+  const frameAncestors =
+    process.env.ALLOW_EMBEDDING === '1' ? "'self' https: http:" : "'self'";
   // CSP is intentionally permissive for YouTube's iframe + API but blocks everything else.
   res.setHeader(
     'Content-Security-Policy',
@@ -930,7 +935,12 @@ function setSecurityHeaders(res: ServerResponse): void {
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'none'",
-      "frame-ancestors 'self'",
+      // Configurable because the only reason to change it is to embed the app
+      // somewhere else, and that is a deployment decision, not a code one. The
+      // default stays the safe value: this app has no business being framed by
+      // a third party, and a permissive default would let any site wrap it and
+      // clickjack the transport controls.
+      `frame-ancestors ${frameAncestors}`,
     ].join('; '),
   );
 }

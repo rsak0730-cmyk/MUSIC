@@ -17,6 +17,7 @@ WebSocket room protocol on a single origin. There is no separate frontend host.
 | `YOUTUBE_API_KEY` | for search | – | Official YouTube Data API v3 key. **Server-side only**; it is never sent to the browser (asserted by a build test that scans the shipped JS for `AIza…`). |
 | `ALLOWED_ORIGINS` | no | – | Comma-separated extra origins allowed to open the socket |
 | `NODE_ENV` | no | – | `production` enables secure cookies behind HTTPS |
+| `ALLOW_EMBEDDING` | no | – | `1` relaxes `frame-ancestors` so another origin may frame the app. For a preview or development host only: leave it unset in production, where the `'self'` default prevents clickjacking the transport controls. |
 
 Generate a key at <https://console.cloud.google.com/apis/credentials> after
 enabling **YouTube Data API v3**. Without it, search is disabled and the UI says
