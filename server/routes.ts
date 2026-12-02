@@ -179,7 +179,10 @@ export function buildRouter(): Router {
     const s = services as AppServices;
     const input = asObject(body);
     const prefs = await s.repos.prefs.save(user!.id, {
-      ...(input.palette ? { palette: String(input.palette) as 'aurora' | 'studio' | 'adaptive' } : {}),
+      // One palette now. An older client may still send aurora/studio/adaptive;
+      // accepting the value would store something no build renders, so it is
+      // ignored rather than persisted.
+      ...(input.palette === 'mint' ? { palette: 'mint' as const } : {}),
       ...(input.glass ? { glass: String(input.glass) as 'full' | 'lite' | 'off' } : {}),
       ...(typeof input.reducedMotion === 'boolean' ? { reducedMotion: input.reducedMotion } : {}),
       ...(typeof input.volume === 'number' ? { volume: Math.min(1, Math.max(0, input.volume)) } : {}),

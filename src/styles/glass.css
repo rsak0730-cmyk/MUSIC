@@ -140,7 +140,7 @@
   border-radius: var(--r-md);
   background: linear-gradient(180deg, oklch(0 0 0 / 0.34), oklch(0 0 0 / 0.18));
   box-shadow:
-    inset 0 2px 6px oklch(0 0 0 / 0.5),
+    inset 0 2px 6px rgb(74 100 91 / 0.16),
     inset 0 -1px 0 oklch(1 0 0 / 0.06);
   border: 1px solid oklch(1 0 0 / 0.07);
 }
@@ -245,16 +245,19 @@
 
 /* Dialogs and sheets are the one place a real optical pane must admit it is a
    modal: enough body to read long text over busy artwork. The shader supplies
-   the tint; this keeps a floor under contrast for WCAG AA on the darkest art. */
+   the tint; this keeps a floor under contrast. On the dark theme that floor was
+   a near-black wash; on porcelain it has to be a bright one, or the text
+   underneath a light sheet becomes light-on-light. */
 :where(html[data-glass-renderer='webgl']) .sheet,
 :where(html[data-glass-renderer='webgl']) .player__surface {
-  background-color: oklch(0.12 0.02 270 / 0.35);
+  background-color: rgb(233 241 236 / 0.72);
 }
 
 /* Toasts live above everything and are transient; they keep a solid-ish body so
    a message is never lost against a bright cover. */
 :where(html[data-glass-renderer='webgl']) .toast {
-  background-color: oklch(0.14 0.02 270 / 0.72);
+  background-color: rgb(38 51 47 / 0.88);
+  color: var(--text-inverse);
 }
 
 /* In-app "reduced" motion: the shader freezes its clock (the engine reads this
@@ -272,7 +275,7 @@
 :where(html[data-glass='lite']) .artwork__badge {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  background: oklch(0.12 0.02 270 / 0.9);
+  background: var(--porcelain-2);
 }
 
 /* ============================================================================
@@ -294,24 +297,31 @@
 .ticket,
 .inlineform,
 .roomhead {
-  background:
-    linear-gradient(180deg, oklch(0.19 0.022 270 / 0.72), oklch(0.14 0.02 270 / 0.82));
-  border: 1px solid oklch(1 0 0 / 0.07);
-  border-radius: var(--r-lg);
-  box-shadow: 0 20px 44px -28px oklch(0 0 0 / 0.9);
+  /* Porcelain content plate: flat enough to read long copy on, raised enough to
+     separate from the board. The single lit edge replaces the old white hairline
+     border, which was carrying the separation on the dark theme. */
+  background: linear-gradient(160deg, var(--porcelain-0), var(--porcelain-2));
+  border: 0;
+  border-radius: var(--porcelain-radius-lg);
+  box-shadow:
+    8px 10px 22px -10px rgb(74 100 91 / 26%),
+    -6px -6px 16px -10px rgb(255 255 255 / 72%),
+    inset 0 1px 0 rgb(255 255 255 / 78%);
 }
 
 /* The promo banner is editorial, not a control: it keeps its own art and gets a
    warmer edge so it reads as content rather than chrome. */
 .promo {
+  /* Editorial: keeps a warmer wash so it reads as content, not chrome. */
   background:
-    radial-gradient(120% 140% at 0% 0%, oklch(0.26 0.06 285 / 0.7), oklch(0.15 0.02 270 / 0.9));
+    radial-gradient(120% 140% at 0% 0%, #f2f8f3, var(--porcelain-2));
 }
 
 /* Queue and peer lists are dense; a flatter surface keeps rows legible. */
 .queue,
 .peers {
-  background: oklch(0.15 0.018 270 / 0.86);
+  /* Dense lists: slightly flatter than a panel so rows stay legible. */
+  background: var(--porcelain-1);
 }
 
 /* The room head is a page header, not a card. */

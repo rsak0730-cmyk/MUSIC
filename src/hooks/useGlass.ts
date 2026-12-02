@@ -68,7 +68,7 @@ export function useMaterialSettings(settings: {
   accent?: string | null;
   accentRgb?: Accent['rgb'] | null;
 }): void {
-  const { glass, palette, motion, accent, accentRgb } = settings;
+  const { glass, palette, motion, accentRgb } = settings;
   const { setQuality, setAccent, setReducedMotion, active } = useGlass();
 
   useEffect(() => {
@@ -85,9 +85,17 @@ export function useMaterialSettings(settings: {
   }, [motion, active, setReducedMotion]);
 
   // Glass level maps onto renderer effort, not onto a blur strength.
+  //
+  //   full → 'high'   the resolution the renderer is designed around
+  //   lite → 'low'    fewer backdrop pixels; the material is unchanged
+  //   off  → renderer stopped entirely
+  //
+  // 'off' previously selected 'low', which kept the shader running at 50% DPR
+  // while the UI told the user glass was disabled. Two bugs in one line: a
+  // setting that lied, and GPU time spent drawing nothing useful.
   useEffect(() => {
     if (!active) return;
-    setQuality(glass === 'lite' ? 'low' : glass === 'off' ? 'low' : 'balanced');
+    setQuality(glass === 'lite' ? 'low' : 'high');
   }, [glass, active, setQuality]);
 
   // Feed the shader the linear-light palette so the backdrop matches the art.
@@ -98,14 +106,11 @@ export function useMaterialSettings(settings: {
 
   // Runs during render: the palette is a DOM attribute, and deferring it to an
   // effect makes the whole UI repaint one frame late (visible flash on switch).
+  // There is one palette now, so this only clears the artwork-driven accent a
+  // previous 'adaptive' build may have left on the root element.
   const root = document.documentElement;
   if (root.getAttribute('data-palette') !== palette) root.setAttribute('data-palette', palette);
-  if (palette === 'adaptive' && accent) {
-    if (root.style.getPropertyValue('--accent') !== accent) {
-      root.style.setProperty('--accent', accent);
-      root.style.setProperty('--accent-strong', accent);
-    }
-  } else if (root.style.getPropertyValue('--accent')) {
+  if (root.style.getPropertyValue('--accent')) {
     root.style.removeProperty('--accent');
     root.style.removeProperty('--accent-strong');
   }

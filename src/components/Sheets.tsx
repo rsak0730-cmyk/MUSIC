@@ -321,21 +321,6 @@ export function SettingsSheet({ settings, onClose, onSave, connection, rtt }: Se
   return (
     <Sheet title="Settings" lede="Preferences are stored on this device only." onClose={onClose}>
       <div style={{ display: 'grid', gap: 'var(--s-4)' }}>
-        <fieldset className="segmented" aria-label="Palette">
-          <legend className="field__label">Palette</legend>
-          {(['aurora', 'studio', 'adaptive'] as const).map((p) => (
-            <label key={p} className="segmented__opt">
-              <input
-                type="radio"
-                name="palette"
-                checked={draft.palette === p}
-                onChange={() => setDraft({ ...draft, palette: p })}
-              />
-              <span>{p}</span>
-            </label>
-          ))}
-        </fieldset>
-
         <fieldset className="segmented" aria-label="Glass quality">
           <legend className="field__label">Glass quality</legend>
           {(['full', 'lite', 'off'] as const).map((g) => (

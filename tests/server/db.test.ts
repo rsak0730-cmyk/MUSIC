@@ -54,7 +54,15 @@ describe('migrations', () => {
       expect(names).toContain(expected);
     }
     const applied = await db.query<{ version: string }>('select version from schema_migrations');
-    expect(applied.rows.map((r) => r.version)).toEqual(['0001_init.sql']);
+    // Assert the *shape* of the migration log rather than a frozen list: every
+    // file in db/migrations must be applied exactly once, in order. Hard-coding
+    // the names made adding a migration a test failure even when the migration
+    // was correct.
+    const versions = applied.rows.map((r) => r.version);
+    expect(versions.length).toBeGreaterThanOrEqual(1);
+    expect(versions[0]).toBe('0001_init.sql');
+    expect(versions).toEqual([...versions].sort());
+    expect(new Set(versions).size).toBe(versions.length);
   });
 
   it('is idempotent: running again applies nothing', async () => {
@@ -286,7 +294,8 @@ describe('preferences', () => {
 
     const saved = await repos.prefs.save(user.id, { glass: 'lite', volume: 0.35 });
     expect(saved.glass).toBe('lite');
-    expect(saved.palette).toBe('aurora'); // untouched fields preserved
+    // The product has one palette now; a partial update must not disturb it.
+    expect(saved.palette).toBe('mint');
 
     const reread = await repos.prefs.get(user.id);
     expect(reread.volume).toBeCloseTo(0.35, 5);

@@ -48,7 +48,7 @@ export interface UserDto {
 }
 
 export interface PreferencesDto {
-  palette: 'aurora' | 'studio' | 'adaptive';
+  palette: 'mint';
   glass: 'full' | 'lite' | 'off';
   reducedMotion: boolean;
   volume: number;

@@ -80,6 +80,10 @@ export function GlassProvider({
 
   useEffect(() => {
     if (mode !== 'webgl' || !canvasRef.current) {
+      // Glass is off, or there is no canvas to draw into. The CSS material must
+      // take over, so the attribute says so — including on teardown. Leaving a
+      // stale 'webgl' here is what made the non-glass fallback invisible.
+      document.documentElement.dataset.glassRenderer = 'css';
       setActive(false);
       return;
     }
@@ -119,6 +123,7 @@ export function GlassProvider({
       plates.current.clear();
       engine.dispose();
       engineRef.current = null;
+      document.documentElement.dataset.glassRenderer = 'css';
       setActive(false);
     };
   }, [mode, initialQuality, reducedMotion]);

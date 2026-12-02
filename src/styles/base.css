@@ -82,7 +82,7 @@ p {
 
 a {
   color: var(--accent);
-  text-decoration-color: oklch(1 0 0 / 0.3);
+  text-decoration-color: rgb(38 51 47 / 0.32);
   text-underline-offset: 3px;
 }
 
@@ -104,10 +104,10 @@ a {
   z-index: var(--z-stage);
   overflow: hidden;
   background:
-    radial-gradient(120% 90% at 15% 0%, oklch(0.3 0.12 292 / 0.55), transparent 60%),
-    radial-gradient(100% 80% at 90% 10%, oklch(0.28 0.1 215 / 0.5), transparent 62%),
-    radial-gradient(90% 70% at 50% 110%, oklch(0.3 0.13 330 / 0.45), transparent 60%),
-    linear-gradient(180deg, var(--stage-1), var(--stage-0) 70%);
+    radial-gradient(120% 90% at 15% 0%, rgb(255 255 255 / 0.72), transparent 60%),
+    radial-gradient(100% 80% at 90% 10%, rgb(185 209 201 / 0.55), transparent 62%),
+    radial-gradient(90% 70% at 50% 110%, rgb(122 150 140 / 0.28), transparent 60%),
+    linear-gradient(180deg, var(--stage-1), var(--stage-0) 72%);
   pointer-events: none;
 }
 
@@ -192,7 +192,7 @@ a {
 .stage__vignette {
   position: absolute;
   inset: 0;
-  background: radial-gradient(120% 100% at 50% 40%, transparent 40%, oklch(0.05 0.02 265 / 0.72) 100%);
+  background: radial-gradient(120% 100% at 50% 40%, transparent 40%, rgb(38 51 47 / 0.34) 100%);
 }
 
 /* ------------------------------------------------------------------ shell */

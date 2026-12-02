@@ -745,8 +745,13 @@ export function App(): React.JSX.Element {
     && typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  // Read once for the provider's first frame. The setting is re-read inside
+  // Shell and applied there; this only decides whether a GL context is created
+  // at all, which cannot be deferred without a frame of the wrong material.
+  const [initialGlass] = useState(() => loadSettings().glass);
+
   return (
-    <GlassProvider reducedMotion={prefersReduced}>
+    <GlassProvider reducedMotion={prefersReduced} mode={initialGlass === 'off' ? 'css' : 'webgl'}>
       <PlayerProvider>
         <Shell />
       </PlayerProvider>

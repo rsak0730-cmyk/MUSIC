@@ -1,12 +1,17 @@
 /**
  * Navigation.
  *
- * Desktop/tablet: a floating glass rail on the left.
- * Phone: a premium liquid-glass bottom bar with a sliding "liquid" indicator
- * that stretches toward the active tab, safe-area aware.
+ * Desktop/tablet: a porcelain rail on the left.
+ * Phone: a detached floating dock whose plate is the product's only optical
+ * surface — the WebGL2 renderer refracts the board through it. The active tab
+ * sits in an inset porcelain control pressed into the dock.
  *
- * Both are the same component; only CSS decides which presentation is used.
- * The nav is a real <nav> with links and aria-current, so it works with the
+ * The dock is the *only* glass in the product. If WebGL2 is unavailable the CSS
+ * fallback paints it as solid porcelain: matte, obviously a solid, and labelled
+ * as such through `data-glass-renderer`. It never falls back to backdrop blur.
+ *
+ * Both presentations are the same component; only CSS decides which is used.
+ * The nav is a real <nav> with buttons and aria-current, so it works with the
  * keyboard, screen readers and Android back navigation alike.
  */
 

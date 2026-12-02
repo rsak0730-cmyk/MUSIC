@@ -23,7 +23,11 @@ export interface GlassSurfaceProps {
   /** Higher paints later (closer to the viewer). Dock 30, sheets 60, menus 70. */
   layer?: number;
   /** Exactly one child element; its ref is captured for the plate. */
-  children: ReactElement<{ ref?: React.Ref<HTMLElement>; 'data-material'?: string }>;
+  children: ReactElement<{
+    ref?: React.Ref<HTMLElement>;
+    'data-material'?: string;
+    className?: string;
+  }>;
 }
 
 export function GlassSurface({ material, layer = 0, children }: GlassSurfaceProps): React.JSX.Element {
@@ -46,8 +50,19 @@ export function GlassSurface({ material, layer = 0, children }: GlassSurfaceProp
 
   if (!isValidElement(children)) return <>{children}</>;
 
+  // The `glass` class is what the CSS material keys off; without it the element
+  // is registered with the renderer but has no styling of its own, so on a
+  // device without WebGL2 (or with glass Off) it renders as nothing at all.
+  // Applying it here means every consumer gets the material by default and
+  // cannot forget it — several did.
+  const existing = typeof children.props.className === 'string' ? children.props.className : '';
+  const className = existing.split(/\s+/).includes('glass')
+    ? existing
+    : ['glass', existing].filter(Boolean).join(' ');
+
   return cloneElement(children, {
     ref: setRef,
     'data-material': material,
-  } as { ref: (node: HTMLElement | null) => void; 'data-material': string });
+    className,
+  } as { ref: (node: HTMLElement | null) => void; 'data-material': string; className: string });
 }

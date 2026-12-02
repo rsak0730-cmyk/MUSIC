@@ -253,7 +253,7 @@ export class SessionRepo {
 /* ------------------------------------------------------------- preferences */
 
 export interface Preferences {
-  palette: 'aurora' | 'studio' | 'adaptive';
+  palette: 'mint';
   glass: 'full' | 'lite' | 'off';
   reducedMotion: boolean;
   volume: number;
@@ -262,7 +262,7 @@ export interface Preferences {
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
-  palette: 'aurora',
+  palette: 'mint',
   glass: 'full',
   reducedMotion: false,
   volume: 0.8,

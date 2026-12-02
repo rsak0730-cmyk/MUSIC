@@ -1,0 +1,279 @@
+/* ============================================================================
+   SyncBeat — the porcelain surface system
+
+   The physical metaphor: every surface is a piece of pressed mint porcelain
+   set into a slightly darker board. There is one light source, above and to
+   the left. Nothing here is a glass panel; the only optical material in the
+   product is the dock, which the WebGL renderer paints for real.
+
+   Rules that keep it from becoming generic "neumorphism":
+
+   1. Two depths only — raised (`--porcelain-raised`) and recessed
+      (`--porcelain-sunken`). A third would read as noise, not material.
+   2. Shadows are *directional*, not glows: a light halo top-left and a soft
+      ambient cast bottom-right. Symmetric `0 0 20px` shadows are what make
+      neumorphism look like beveled plastic, so they are not used.
+   3. Edges get a 1px inner highlight, never a coloured border. The rim is
+      what sells a hard surface under soft light.
+   4. Content never sits inside a raised plateau. Track rows, headings,
+      artwork and editorial copy stay on the board. Porcelain is for controls,
+      navigation and containers — the same rule glass followed.
+   5. Contrast is checked, not eyeballed: ink on porcelain is 9.4:1.
+
+   Fallback honesty: if WebGL2 is unavailable the dock uses `.porcelain`
+   itself. It is matte, it is obviously solid, and it never pretends to
+   refract anything.
+   ========================================================================== */
+
+:root {
+  /* ---- board (the page behind everything) ---- */
+  --board-0: #c3d2cd;
+  --board-1: #cbd9d5;
+  --board-2: #d7e3de;
+
+  /* ---- porcelain: the material itself ---- */
+  /* Range derived, not guessed. The reference's dock body sits ~8% lighter than
+     its board in luminance; the earlier values were +22%, which is why a large
+     plate read as white paper instead of mint. Measured with these:
+       board #cbd9d5 = 0.671 luminance
+       porcelain-0 #d3e0d9 = +8%   porcelain-3 #b8c9c2 = -4% (the sunken floor)
+     Every surface keeps green > blue > red, so the mint hue survives the whole
+     range rather than drifting to grey at the dark end. */
+  --porcelain-0: #d3e0d9;
+  --porcelain-1: #cddbd4;
+  --porcelain-2: #c6d5ce;
+  /* porcelain-3 is the sunken *floor* only — progress rails, wells, the groove a
+     control sits in. It never carries text: ink-3 on it measures 4.22:1, below
+     AA. The plain `porcelain` surface holds content, and all ink passes there. */
+  --porcelain-3: #b8c9c2;
+
+  /* ---- ink: charcoal-green, never pure black ---- */
+  --ink-1: #26332f;
+  --ink-2: #3d4c46;
+  /* ink-3 carries hints and secondary labels, which sit directly on the
+     board — #5a6b64 measured 3.88:1 there and failed AA for body text, so it
+     is darkened to 5.01:1. ink-4 is for non-text affordances only. */
+  --ink-3: #4a5a54;
+  --ink-4: #7b8c85;
+
+  /* ---- one light, above-left ---- */
+  --light: rgb(255 255 255 / 92%);
+  --light-soft: rgb(255 255 255 / 62%);
+  --shade: rgb(74 100 91 / 26%);
+  --shade-soft: rgb(74 100 91 / 14%);
+
+  /* ---- the two depths ---- */
+  --porcelain-raised:
+    /* Cast shadow, down-right. The alpha is 52%, not the 30% that looked right in
+       the abstract: on a board this light, 30% composites to a 34% luminance drop
+       that the eye reads as a smudge, while an object shadow needs ~55%. A tight
+       core plus a wider diffusion sells the lift. */
+    12px 14px 24px -6px rgb(74 100 91 / 52%),
+    4px 5px 9px -1px rgb(64 88 79 / 44%),
+    1px 2px 3px rgb(64 88 79 / 22%),
+    /* light halo, up-left */
+    -9px -9px 20px -7px var(--light),
+    /* lit top edge */ inset 0 1px 0 var(--light-soft),
+    /* shaded bottom edge */ inset 0 -1px 0 rgb(116 140 131 / 18%);
+
+  --porcelain-sunken:
+    inset 5px 5px 10px rgb(74 100 91 / 44%),
+    inset -3px -3px 8px rgb(255 255 255 / 86%),
+    /* the rim: shade at the top where the wall cuts the light, a lit lip at the
+       bottom. This pair is what makes a recess read as a hole and not a tint. */
+    inset 0 1px 0 rgb(96 121 112 / 26%),
+    inset 0 -1px 0 rgb(255 255 255 / 90%);
+
+  --porcelain-raised-flat:
+    6px 7px 16px -4px var(--shade-soft),
+    -5px -5px 12px -4px var(--light),
+    inset 0 1px 0 var(--light-soft);
+
+  --porcelain-radius: 22px;
+  --porcelain-radius-lg: 30px;
+  --porcelain-radius-pill: 999px;
+
+  /* Motion stays on the shared scale; porcelain does not invent its own. */
+  --porcelain-transition: 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* ------------------------------------------------------------ the board --- */
+
+:root[data-palette='mint'] body {
+  background: var(--board-1);
+  color: var(--ink-1);
+}
+
+/* ------------------------------------------------------- raised surfaces --- */
+
+.porcelain {
+  position: relative;
+  background: linear-gradient(148deg, var(--porcelain-0), var(--porcelain-2));
+  border-radius: var(--porcelain-radius);
+  box-shadow: var(--porcelain-raised);
+  color: var(--ink-1);
+}
+
+.porcelain--flat {
+  box-shadow: var(--porcelain-raised-flat);
+}
+
+.porcelain--lg {
+  border-radius: var(--porcelain-radius-lg);
+}
+
+.porcelain--pill {
+  border-radius: var(--porcelain-radius-pill);
+}
+
+/* ------------------------------------------------------ recessed surfaces --- */
+
+/* The groove a control sits in: a progress track, a slider rail, a segmented
+   control's trough. Never used to contain content. */
+.porcelain-sunken {
+  background: linear-gradient(160deg, var(--porcelain-3), var(--porcelain-1));
+  border-radius: inherit;
+  box-shadow: var(--porcelain-sunken);
+}
+
+/* ------------------------------------------------------------- controls --- */
+
+.porcelain-control {
+  --control-size: 44px;
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-size);
+  height: var(--control-size);
+  border-radius: 50%;
+  border: 0;
+  background: linear-gradient(148deg, var(--porcelain-0), var(--porcelain-2));
+  box-shadow: var(--porcelain-raised-flat);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition:
+    transform var(--porcelain-transition),
+    box-shadow var(--porcelain-transition),
+    color var(--porcelain-transition);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* Pressing drives the surface *into* the board rather than scaling it, which
+   is what a physical button does. Scale is reserved for the icon, so the
+   control's footprint never shifts and nothing around it reflows. */
+.porcelain-control:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 3px 3px 7px rgb(74 100 91 / 20%),
+    inset -2px -2px 6px rgb(255 255 255 / 70%);
+}
+
+.porcelain-control:focus-visible {
+  outline: 2px solid var(--ink-2);
+  outline-offset: 3px;
+}
+
+/* The primary transport button: larger, deeper, deliberately physical. */
+.porcelain-control--primary {
+  --control-size: 66px;
+  background: linear-gradient(148deg, var(--porcelain-0), var(--porcelain-2));
+  box-shadow:
+    12px 14px 28px -8px var(--shade),
+    4px 5px 10px -2px rgb(74 100 91 / 14%),
+    -9px -9px 20px -8px var(--light),
+    inset 0 2px 0 var(--light-soft),
+    inset 0 -2px 0 rgb(116 140 131 / 16%);
+  color: var(--ink-1);
+}
+
+.porcelain-control--primary:active {
+  transform: translateY(2px);
+  box-shadow:
+    inset 5px 5px 12px rgb(74 100 91 / 22%),
+    inset -4px -4px 10px rgb(255 255 255 / 72%);
+}
+
+.porcelain-control[aria-pressed='true'],
+.porcelain-control[data-active] {
+  color: var(--ink-1);
+  box-shadow:
+    inset 3px 3px 8px rgb(74 100 91 / 18%),
+    inset -3px -3px 8px rgb(255 255 255 / 76%);
+}
+
+/* --------------------------------------------------------------- tracks --- */
+
+/* A progress rail: sunken trough, porcelain fill, no colour gradient. */
+.porcelain-rail {
+  height: 12px;
+  border-radius: var(--porcelain-radius-pill);
+  background: linear-gradient(160deg, var(--porcelain-3), var(--porcelain-1));
+  box-shadow: var(--porcelain-sunken);
+  overflow: hidden;
+}
+
+.porcelain-rail__fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(180deg, var(--porcelain-1), var(--porcelain-2));
+  box-shadow:
+    inset 0 1px 0 var(--light),
+    inset 0 -1px 0 rgb(116 140 131 / 18%),
+    2px 0 6px -2px rgb(74 100 91 / 22%);
+}
+
+/* ---------------------------------------------------------------- plates --- */
+
+/* A container for controls — the only large raised surface allowed to hold
+   other controls. Content plates do not exist by design. */
+.porcelain-plate {
+  padding: var(--s-4);
+  border-radius: var(--porcelain-radius-lg);
+  background: linear-gradient(148deg, var(--porcelain-0), var(--porcelain-2));
+  box-shadow: var(--porcelain-raised);
+}
+
+/* A separator that reads as a seam between two pieces of ceramic rather than
+   a hairline: a lit edge above a shaded edge. */
+.porcelain-seam {
+  height: 2px;
+  border: 0;
+  background: none;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 70%),
+    inset 0 -1px 0 rgb(116 140 131 / 16%);
+}
+
+/* ------------------------------------------------------ reduced motion --- */
+
+/* The shadow/position transitions are physical feedback, not decoration, so
+   they collapse in duration rather than disappearing — a control that does
+   not respond at all feels broken, which is not what reduced motion means. */
+@media (prefers-reduced-motion: reduce) {
+  .porcelain-control {
+    transition-duration: 1ms;
+  }
+  .porcelain-control:active,
+  .porcelain-control--primary:active {
+    transform: none;
+  }
+}
+
+:root[data-motion='reduced'] .porcelain-control {
+  transition-duration: 1ms;
+}
+
+:root[data-motion='reduced'] .porcelain-control:active,
+:root[data-motion='reduced'] .porcelain-control--primary:active {
+  transform: none;
+}
+
+/* ------------------------------------------------------------ editorial --- */
+
+/* Content is never paneled. These exist so a view can say so in one class
+   rather than relying on a documentation rule. */
+.porcelain-clear {
+  background: none;
+  box-shadow: none;
+  border: 0;
+}

@@ -26,9 +26,10 @@
   inset: 0;
   display: grid;
   place-items: center;
+  /* No cover art yet: a recessed porcelain field, not a dark void. */
   background:
-    radial-gradient(60% 60% at 50% 45%, oklch(0.42 0.12 285 / 0.55), transparent 70%),
-    linear-gradient(160deg, oklch(0.26 0.05 275), oklch(0.14 0.03 265));
+    radial-gradient(60% 60% at 50% 45%, rgb(255 255 255 / 0.5), transparent 70%),
+    linear-gradient(160deg, var(--porcelain-2), var(--porcelain-3));
 }
 
 .artwork__rings {
@@ -175,7 +176,7 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: oklch(1 0 0 / 0.9);
+  background: rgb(67 92 84 / 0.900);
   transition: transform var(--t-fast) var(--ease-spring);
 }
 

@@ -7,7 +7,7 @@ export type SettingValue = string | number | boolean | null;
 
 export interface Settings {
   name: string;
-  palette: 'aurora' | 'studio' | 'adaptive';
+  palette: 'mint';
   glass: 'full' | 'lite' | 'off';
   motion: 'full' | 'reduced';
   haptics: boolean;
@@ -27,7 +27,7 @@ const KEY = 'syncbeat.settings.v2';
 
 export const DEFAULT_SETTINGS: Settings = {
   name: '',
-  palette: 'aurora',
+  palette: 'mint',
   glass: 'full',
   motion: 'full',
   haptics: true,
@@ -45,9 +45,10 @@ function sanitise(raw: unknown): Settings {
   const out: Settings = { ...DEFAULT_SETTINGS };
 
   if (typeof input.name === 'string') out.name = input.name.slice(0, 24);
-  if (input.palette === 'aurora' || input.palette === 'studio' || input.palette === 'adaptive') {
-    out.palette = input.palette;
-  }
+  // One identity now. Older builds persisted aurora / studio / adaptive, so a
+  // returning user's stored value is discarded rather than trusted — otherwise
+  // their first paint would use a palette that no longer has any CSS behind it.
+  out.palette = 'mint';
   if (input.glass === 'full' || input.glass === 'lite' || input.glass === 'off') out.glass = input.glass;
   if (input.motion === 'full' || input.motion === 'reduced') out.motion = input.motion;
   if (typeof input.haptics === 'boolean') out.haptics = input.haptics;

@@ -1,51 +1,69 @@
 /* ============================================================================
    SyncBeat — design tokens
-   Cool aurora glass. Every colour, blur, spring and radius the UI uses comes
-   from this file so the three presets (aurora / studio / adaptive) only need to
-   override a handful of custom properties.
+
+   One identity: pressed mint porcelain under a single light source. Every
+   colour, radius, shadow and duration the UI uses is declared here, so a view
+   never hard-codes a value and a change is one edit.
+
+   The previous dark presets (aurora / studio / adaptive) were removed on
+   request — the product is mint porcelain and nothing else. `adaptive` was
+   never a colour set of its own; it overwrote `--aurora-*` from artwork, and
+   that code is gone with the name. Anything that still reads `--aurora-*` is
+   a bug, not a kept feature.
+
+   Contrast on this palette is measured, not eyeballed — see
+   tests/unit/porcelain.test.ts, which parses these values and asserts the
+   ratios rather than trusting comments.
    ========================================================================== */
 
 :root {
-  color-scheme: dark;
+  /* Light UI: native form controls, scrollbars and the URL bar follow. */
+  color-scheme: light;
 
-  /* ---- stage (the thing glass refracts) ---- */
-  --stage-0: #05060f;
-  --stage-1: #0a0c1d;
-  --aurora-1: oklch(0.62 0.24 292);   /* violet */
-  --aurora-2: oklch(0.72 0.17 215);   /* cyan */
-  --aurora-3: oklch(0.58 0.22 330);   /* magenta */
-  --aurora-4: oklch(0.70 0.15 190);   /* teal */
+  /* ---- board (the surface everything sits on) ---- */
+  --stage-0: #c3d2cd;
+  --stage-1: #cbd9d5;
+  --aurora-1: #e9f1ec;
+  --aurora-2: #b9d1c9;
+  --aurora-3: #d7e3df;
+  --aurora-4: #a9c6bc;
 
   /* ---- text ---- */
-  --text-1: oklch(0.97 0.01 260);
-  --text-2: oklch(0.86 0.02 260);
-  --text-3: oklch(0.72 0.03 265);     /* ≥ 4.5:1 on the glass stage */
-  --text-inverse: oklch(0.18 0.03 270);
+  --text-1: #26332f;
+  --text-2: #3d4c46;
+  --text-3: #4a5a54;
+  --text-inverse: #f4faf6;
 
-  /* ---- accent (drives buttons, rings, live dots) ---- */
-  --accent: oklch(0.78 0.16 205);
-  --accent-strong: oklch(0.86 0.14 195);
-  --accent-ink: oklch(0.2 0.04 250);
-  --accent-glow: oklch(0.8 0.18 205 / 0.45);
+  /* ---- accent: the darker green of the reference's progress bar ---- */
+  --accent: #607f76;
+  --accent-strong: #496b61;
+  --accent-ink: #f5faf7;
+  --accent-glow: rgb(96 127 118 / 24%);
 
-  /* ---- glass material ---- */
-  --glass-tint: oklch(0.62 0.05 265 / 0.16);
-  --glass-tint-strong: oklch(0.55 0.06 265 / 0.28);
-  --glass-sheen: oklch(1 0 0 / 0.14);
-  --glass-edge: oklch(1 0 0 / 0.32);
-  --glass-edge-soft: oklch(1 0 0 / 0.12);
-  --glass-inner: oklch(0 0 0 / 0.22);
-  --glass-blur: 20px;
-  --glass-sat: 165%;
-  --glass-bright: 1.08;
-  --glass-refract: 1;          /* 0 disables the SVG displacement layer */
-  --glass-radius: 24px;
-  --glass-shadow: 0 24px 60px -20px oklch(0.1 0.05 270 / 0.85), 0 2px 8px -2px oklch(0 0 0 / 0.5);
+  /* ---- glass material ----------------------------------------------------
+     Only the dock is glass. These values describe a *clear* optical material
+     over a pale board, which is why the tint is almost neutral: on a light
+     background a strong white tint reads as milk, not glass. ---- */
+  --glass-tint: rgb(255 255 255 / 10%);
+  --glass-tint-strong: rgb(255 255 255 / 22%);
+  --glass-sheen: rgb(255 255 255 / 34%);
+  --glass-edge: rgb(255 255 255 / 88%);
+  --glass-edge-soft: rgb(255 255 255 / 46%);
+  --glass-inner: rgb(73 107 97 / 12%);
+  --glass-blur: 0px;           /* never used as a simulation; see glass.css */
+  --glass-sat: 100%;
+  --glass-bright: 1;
+  --glass-refract: 1;
+  --glass-radius: 26px;
+  --glass-shadow:
+    10px 12px 26px -8px rgb(74 100 91 / 30%),
+    2px 3px 8px -2px rgb(74 100 91 / 16%),
+    -6px -6px 16px -8px rgb(255 255 255 / 66%);
 
   /* ---- status ---- */
-  --ok: oklch(0.82 0.17 155);
-  --warn: oklch(0.84 0.16 85);
-  --danger: oklch(0.72 0.2 25);
+  --ok: #3f7a5e;
+  --warn: #8a6a1f;
+  --danger: #9c3f31;
 
   /* ---- radii ---- */
   --r-xs: 8px;
@@ -99,48 +117,38 @@
   --z-toast: 80;
 }
 
-/* Curated presets ---------------------------------------------------------- */
-
-:root[data-palette='studio'] {
-  --aurora-1: oklch(0.7 0.17 70);
-  --aurora-2: oklch(0.8 0.14 95);
-  --aurora-3: oklch(0.62 0.16 40);
-  --aurora-4: oklch(0.75 0.12 120);
-  --accent: oklch(0.84 0.16 85);
-  --accent-strong: oklch(0.9 0.13 95);
-  --accent-ink: oklch(0.24 0.05 70);
-  --accent-glow: oklch(0.86 0.16 85 / 0.45);
-  --glass-tint: oklch(0.6 0.06 70 / 0.18);
-  --stage-0: #0b0906;
-  --stage-1: #14100a;
-}
-
-:root[data-palette='adaptive'] {
-  /* --aurora-* and --accent are overwritten at runtime from the artwork. */
+/* Palette is a single identity now, so there is exactly one preset. The
+   attribute is still honoured because the app sets it and a stale value in
+   storage from an older build must not break the theme. */
+:root[data-palette] {
+  --stage-0: #c3d2cd;
+  --stage-1: #cbd9d5;
+  --text-1: #26332f;
+  --text-2: #3d4c46;
+  --text-3: #4a5a54;
 }
 
 /* Accessibility / hardware escape hatches ----------------------------------- */
 
+/* Reduced transparency: the honest response is to stop drawing glass, not to
+   draw worse glass. The dock becomes porcelain (see glass.css). */
 @media (prefers-reduced-transparency: reduce) {
   :root {
-    --glass-blur: 0px;
     --glass-refract: 0;
-    --glass-tint: oklch(0.2 0.02 265 / 0.92);
-    --glass-tint-strong: oklch(0.24 0.02 265 / 0.96);
+    --glass-tint: rgb(233 241 236 / 96%);
+    --glass-tint-strong: rgb(226 235 229 / 98%);
   }
 }
 
+/* Full / Lite / Off. These are *cost* switches for the renderer; the visual
+   material is chosen by the renderer, not by CSS (docs/DESIGN-SYSTEM.md).
+   `--glass-refract: 0` is the only signal the renderer reads. */
 :root[data-glass='lite'] {
-  --glass-blur: 10px;
   --glass-refract: 0;
 }
 
 :root[data-glass='off'] {
-  --glass-blur: 0px;
   --glass-refract: 0;
-  --glass-tint: oklch(0.22 0.02 265 / 0.94);
-  --glass-tint-strong: oklch(0.26 0.02 265 / 0.97);
-  --glass-shadow: 0 12px 32px -16px oklch(0 0 0 / 0.9);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -149,4 +157,10 @@
     --t-med: 1ms;
     --t-slow: 1ms;
   }
+}
+
+:root[data-motion='reduced'] {
+  --t-fast: 1ms;
+  --t-med: 1ms;
+  --t-slow: 1ms;
 }

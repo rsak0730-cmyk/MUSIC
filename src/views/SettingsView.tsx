@@ -158,22 +158,14 @@ export function SettingsView(props: SettingsViewProps): React.JSX.Element {
         <div className="setting">
           <div className="setting__text">
             <p className="setting__label">Palette</p>
-            <p className="setting__hint">Adaptive takes its colours from the current artwork.</p>
+            <p className="setting__hint">
+              Mint porcelain. One material, one light source — there is no picker because there is
+              no second theme to pick.
+            </p>
           </div>
-          <div className="segmented segmented--sm" role="radiogroup" aria-label="Palette">
-            {(['aurora', 'studio', 'adaptive'] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={props.settings.palette === value}
-                data-active={props.settings.palette === value || undefined}
-                onClick={() => props.onSettings({ palette: value })}
-              >
-                {value[0]!.toUpperCase() + value.slice(1)}
-              </button>
-            ))}
-          </div>
+          <span className="setting__value" aria-label="Palette: mint porcelain">
+            Mint
+          </span>
         </div>
 
         <div className="setting">
