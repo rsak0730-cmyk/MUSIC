@@ -1,4 +1,4 @@
-Built 2026-12-02T08:24:35Z from 32d9586
+Built 2026-12-02T09:02:12Z from b419d93
 signed with: ci-key
 
 package: name='com.syncbeat.app' versionCode='30000' versionName='3.0.0' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
@@ -10,5 +10,5 @@ uses-permission: name='com.syncbeat.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
 application-label:'SyncBeat'
 
 checksums (sha256):
-f1e52797c64fdf4b7961970710e0d3e18220f0fa9dc549dad213f47ca49fe6b5  syncbeat-debug.apk
-fcc61dc9b066d9c6db3df780206ba6e2eaf5fce797391d3b0f4256a52e3ce359  syncbeat-release.apk
+24e41a10e37c279cc4b25c7bc0b55c2c3a799114f414ee56d6e5d68019cd5bf1  syncbeat-debug.apk
+61730a3f434b66d675c2e3e1b76621a1729423c96c711f6c3898c5db07b5494d  syncbeat-release.apk
