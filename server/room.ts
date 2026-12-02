@@ -470,8 +470,11 @@ export class Room {
     if (this.pending) return 'preparing';
     if (!this.nowPlaying) return 'idle';
     if (!this.nowPlaying.playing) return 'paused';
-    if (this.nowPlaying.anchorServerTime > this.deps.now()) return 'scheduled';
+    // Buffering is reported before the scheduled/playing distinction: a device
+    // that is stalled is stalled whether or not the start instant has arrived,
+    // and "scheduled" would hide the thing a user needs to see.
     if (this.buffering.size > 0) return 'stalled';
+    if (this.nowPlaying.anchorServerTime > this.deps.now()) return 'scheduled';
     return 'playing';
   }
 

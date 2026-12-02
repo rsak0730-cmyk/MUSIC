@@ -160,13 +160,26 @@ export function foldClockSample(
   stats: ClockStats = CLOCK_STATS,
 ): { state: ClockState; history: ClockEstimate[] } {
   const window = [...history, next].slice(-stats.windowSize);
-  const fastest = [...window].sort((a, b) => a.rttMs - b.rttMs).slice(0, Math.max(1, stats.voteCount));
-  const offsets = fastest.map((s) => s.offsetMs).sort((a, b) => a - b);
+
+  // Vote only among samples that are actually low-latency. Taking the fastest N
+  // unconditionally was wrong: with nine 900 ms samples and one 20 ms sample the
+  // "fastest five" are still mostly slow, and the median follows them. A sample
+  // whose RTT is more than three times the best one is not evidence about the
+  // offset, it is evidence about congestion.
+  const bestRtt = Math.min(...window.map((s) => s.rttMs));
+  const threshold = Math.max(bestRtt * 3, bestRtt + 40);
+  const qualified = window.filter((s) => s.rttMs <= threshold);
+  const voters = [...qualified]
+    .sort((a, b) => a.rttMs - b.rttMs)
+    .slice(0, Math.max(1, stats.voteCount));
+
+  const offsets = voters.map((s) => s.offsetMs).sort((a, b) => a - b);
   const median = offsets[Math.floor((offsets.length - 1) / 2)] ?? previous.offsetMs;
+
   return {
     state: {
       offsetMs: median,
-      rttMs: fastest[0]?.rttMs ?? previous.rttMs,
+      rttMs: bestRtt,
       samples: window.length,
       calibrated: true,
     },

@@ -526,6 +526,12 @@ export function createSyncServer(options: SyncServerOptions = {}): SyncServer {
 
       case 'RESYNC': {
         if (!room) return error(client, 'not_in_room');
+        // A full snapshot, not just a position. A device that reconnected or
+        // slept needs the queue, the chat and the peer list too; sending only a
+        // SYNC frame left it with a position and no room around it, which is
+        // the recovery gap this fixes.
+        sendRoomState(client, room.code);
+        broadcastPeers(room.code);
         const frame = room.frame('tick');
         if (frame) send(client.socket, { type: 'SYNC', frame });
         return;
