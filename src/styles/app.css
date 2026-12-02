@@ -30,7 +30,10 @@
   border-radius: 50%;
   filter: blur(60px);
   opacity: 0.5;
-  will-change: transform;
+  /* No will-change here on purpose. Four full-screen layers with a permanent
+     compositor promotion pin GPU memory for the whole session on a phone; the
+     animation is already transform-only, which the compositor promotes on its
+     own. The hint was buying an allocation, not smoothness. */
   animation: drift 34s var(--ease-in-out) infinite alternate;
 }
 

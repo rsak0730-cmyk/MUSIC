@@ -63,7 +63,11 @@ export default defineConfig({
   },
   build: {
     target: 'es2022',
-    sourcemap: true,
+    // Source maps are for debugging the deployed bundle, not for shipping. They
+    // were emitted into dist/ and copied into both APKs — 2.4 MB of the
+    // download, plus the entire readable source of the app inside the package.
+    // Opt in with SOURCEMAP=1 when you actually need them (a crash triage build).
+    sourcemap: process.env.SOURCEMAP === '1',
     cssCodeSplit: false,
     reportCompressedSize: true,
     rollupOptions: {

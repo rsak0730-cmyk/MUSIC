@@ -111,53 +111,6 @@ a {
   pointer-events: none;
 }
 
-.stage__field {
-  position: absolute;
-  width: 62vmax;
-  height: 62vmax;
-  border-radius: 50%;
-  filter: blur(70px);
-  opacity: 0.55;
-  will-change: transform;
-  transform: translate3d(0, 0, 0);
-}
-
-.stage__field--violet {
-  background: radial-gradient(circle at 30% 30%, var(--aurora-1), transparent 65%);
-  top: -18vmax;
-  left: -12vmax;
-  animation: drift-a 26s var(--ease-in-out) infinite alternate;
-}
-
-.stage__field--cyan {
-  background: radial-gradient(circle at 60% 40%, var(--aurora-2), transparent 66%);
-  top: -10vmax;
-  right: -20vmax;
-  animation: drift-b 32s var(--ease-in-out) infinite alternate;
-}
-
-.stage__field--magenta {
-  background: radial-gradient(circle at 50% 60%, var(--aurora-3), transparent 68%);
-  bottom: -26vmax;
-  left: 12vmax;
-  animation: drift-c 30s var(--ease-in-out) infinite alternate;
-}
-
-@keyframes drift-a {
-  to {
-    transform: translate3d(8vmax, 6vmax, 0) scale(1.12);
-  }
-}
-@keyframes drift-b {
-  to {
-    transform: translate3d(-10vmax, 8vmax, 0) scale(1.08);
-  }
-}
-@keyframes drift-c {
-  to {
-    transform: translate3d(6vmax, -8vmax, 0) scale(1.15);
-  }
-}
 
 /* Film grain: stops banding in the gradients and gives the glass something to
    refract at small scales. Pure CSS, one shared SVG noise. */
@@ -167,26 +120,9 @@ a {
   opacity: 0.16;
   mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
-  animation: grain 8s steps(6) infinite;
-}
-
-@keyframes grain {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0);
-  }
-  20% {
-    transform: translate3d(-2%, 1%, 0);
-  }
-  40% {
-    transform: translate3d(1%, -2%, 0);
-  }
-  60% {
-    transform: translate3d(-1%, 2%, 0);
-  }
-  80% {
-    transform: translate3d(2%, 1%, 0);
-  }
+  /* Static. Grain exists to break up banding in the gradient, which it does
+     standing still. It previously shuffled a 2x-viewport layer with a
+     non-normal blend mode every 8s — real battery, invisible result. */
 }
 
 .stage__vignette {

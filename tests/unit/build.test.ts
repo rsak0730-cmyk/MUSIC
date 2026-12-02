@@ -78,6 +78,16 @@ describe('built bundle budgets', () => {
     expect(built.length).toBeGreaterThan(0);
   });
 
+  it('ships no source maps into the package', () => {
+    // sourcemap:true put 2.4 MB of .map files into dist/, and the Android build
+    // copies dist/ wholesale into assets/public — so both APKs shipped the
+    // complete readable source of the app plus 2.4 MB of dead weight. Opt-in
+    // via SOURCEMAP=1 for crash triage only.
+    const maps = built.filter((f) => f.endsWith('.map'));
+    expect(maps, `source maps in the bundle: ${maps.length}`).toHaveLength(0);
+    expect(read('vite.config.ts')).toMatch(/sourcemap:\s*process\.env\.SOURCEMAP/);
+  });
+
   it('no secret is inlined in the shipped JS', () => {
     for (const file of built.filter((f) => f.endsWith('.js'))) {
       expect(readFileSync(file, 'utf8'), file).not.toMatch(/AIza[0-9A-Za-z_-]{30,}/);
