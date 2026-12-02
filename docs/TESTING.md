@@ -10,6 +10,28 @@ Environment: Node `v22.22.3`, npm `10.9.8`, Linux sandbox.
 
 ---
 
+## Live smoke test
+
+The vitest suite uses an in-process server. `scripts/smoke-live.mjs` speaks the
+real WebSocket protocol to a **running** process, so it also proves the binary
+that would be deployed:
+
+```bash
+npm start &                      # or npx tsx server/index.ts
+node scripts/smoke-live.mjs      # defaults to ws://127.0.0.1:8080/ws
+```
+
+24 checks: create, join, live-item flag, barrier, identical start instant,
+pause, resume, seek, stale seek, member refusal, skip, late join, buffering and
+recovery, reconnect, queue survival, host transfer.
+
+It is worth running precisely because it is not the same code path as the unit
+tests: it found two wrong assertions of mine (a check ending in `|| true` that
+could not fail, and a host-transfer check reading the wrong device's mailbox)
+within minutes of existing.
+
+---
+
 ## Final run (phase 8)
 
 ```bash

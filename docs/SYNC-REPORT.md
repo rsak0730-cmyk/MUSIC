@@ -87,6 +87,21 @@ widened silently; the shipped JS is scanned for an API key prefix.
 
 ---
 
+## 2b. Verified against a running server
+
+`scripts/smoke-live.mjs` drives a real process over a real socket: **24/24**.
+Backend verified separately against the same process — register, session, likes,
+playlists, history all return real data; the SPA shell and its JS assets are
+served (200).
+
+One environmental failure found and fixed here: the local dev database had
+become unusable ("tuple concurrently updated"), so auth and the whole library
+returned 503 while rooms kept working. That is a corrupted PGlite directory, not
+a code defect, but it is the exact half-working state that reads as "broken app".
+Rebuilt and re-verified end to end.
+
+---
+
 ## 3. Not tested
 
 Named plainly, because the gap matters more than the list of passes.
@@ -158,12 +173,15 @@ was verified against a control run where the test is expected to fail.
 ## 6. Incomplete
 
 - The seek slider's stale-command guard uses `room.frame?.seq` at release; a
-  very long drag across a commit is rejected with a `stale_seek` error toast
-  rather than silently re-aiming. Correct, but the toast wording is untested.
+  drag across a commit is rejected rather than silently re-aimed. The message now
+  says "the room moved on while you were seeking" instead of a generic invalid
+  request; the wording has no test.
 - `SyncStatus` shows drift in milliseconds only above 150 ms; below that it says
   `Synchronised` with no figure. Deliberate, not measured against a listener.
-- Live media has arithmetic and provider surfaces but no UI. A live item would
-  currently be treated as an ordinary item by the room.
+- Live media is carried through the protocol and exempted from drift correction
+  in the engine, but there is no live-specific UI: no edge indicator, no
+  catch-up button, no disabled-with-reason seek slider. The arithmetic in
+  `shared/live.ts` is tested; nothing renders it yet.
 - The `failed` status is wired to the indicator but the player's own error UI
   (`blocked`, with its watch link) is unchanged and still the primary surface.
 - Per-component bundle attribution was abandoned as unreliable (§ the budget

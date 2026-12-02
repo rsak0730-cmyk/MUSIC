@@ -381,37 +381,6 @@
   color: var(--text-3);
 }
 
-/* transport -------------------------------------------------------------- */
-
-.transport {
-  display: grid;
-  gap: var(--s-4);
-  padding: var(--s-4) var(--s-5);
-}
-
-.transport__time {
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-  font-family: var(--font-mono);
-}
-
-.transport__buttons {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: clamp(var(--s-2), 3vw, var(--s-5));
-}
-
-.transport__sub {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3);
-  flex-wrap: wrap;
-}
-
 .play {
   position: relative;
   display: grid;
@@ -467,23 +436,6 @@
   gap: var(--s-2);
   min-width: 140px;
   flex: 0 1 180px;
-}
-
-.sync-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-}
-
-.sync-pill[data-status='resyncing'] {
-  color: var(--accent);
-}
-
-.sync-pill[data-status='nudging'] {
-  color: var(--warn);
 }
 
 

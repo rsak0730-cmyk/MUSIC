@@ -251,7 +251,16 @@ export function useRoom(serverUrl: string | null): RoomApi {
           );
           return;
         case 'ERROR':
-          pushToast(humaniseError(message.code), 'error');
+          // The server distinguishes some failures by a detail string rather
+          // than a distinct code. A stale seek is not "that request was not
+          // valid": the user did nothing wrong, the room simply moved on while
+          // their thumb was down, and the honest message says so.
+          pushToast(
+            message.message === 'stale_seek'
+              ? 'The room moved on while you were seeking — try again'
+              : humaniseError(message.code),
+            'error',
+          );
           return;
         default:
           return;
