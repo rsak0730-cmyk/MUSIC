@@ -138,6 +138,10 @@
 
 /* ------------------------------------------------------------- controls --- */
 
+/* The .porcelain* classes below are the utility API for markup written after
+   this pass. They are deliberately not referenced by any current view, and the
+   test that checks for orphaned selectors exempts them by name. */
+
 .porcelain-control {
   --control-size: 44px;
   display: inline-grid;
@@ -380,13 +384,18 @@
     inset 0 1px 0 rgb(255 255 255 / 86%);
 }
 
-/* Album art is content and keeps its own corners; the card frames it. */
-.tcard__art,
-.acard__art,
+/* Album art is content and keeps its own corners; the card frames it. The
+   selectors are the ones the markup actually uses — .tcard__img for the big
+   cover, .artwork for the shared component, .plcard__art for playlists. */
+.tcard__img,
 .plcard__art {
   box-shadow:
     3px 4px 10px -3px rgb(74 100 91 / 34%),
     inset 0 1px 0 rgb(255 255 255 / 26%);
+}
+
+.artwork {
+  box-shadow: 2px 3px 8px -3px rgb(74 100 91 / 30%);
 }
 
 /* ---- room UI ---------------------------------------------------------- */
@@ -456,3 +465,172 @@
 }
 
 .linkbtn:hover { color: var(--ink-1); }
+
+/* ============================================================================
+   Sheets, chat, settings
+
+   Sheets are full plates — they sit above everything, so they get the heaviest
+   cast in the system and a real edge, otherwise a white surface on a light
+   board floats with no boundary. Scrims stay neutral; a mint scrim reads as a
+   colour cast on the underlying view.
+   ========================================================================== */
+
+.sheet {
+  background: linear-gradient(168deg, var(--porcelain-0), var(--porcelain-1) 62%, var(--porcelain-2));
+  box-shadow:
+    0 32px 64px -20px rgb(58 80 72 / 52%),
+    0 12px 28px -12px rgb(58 80 72 / 34%),
+    inset 0 1px 0 rgb(255 255 255 / 92%),
+    inset 0 -1px 0 rgb(116 140 131 / 16%);
+  border: 0;
+}
+
+.sheet-scrim {
+  background: rgb(38 51 47 / 0.42);
+}
+
+.sheet__lede,
+.sheet__switch {
+  color: var(--ink-2);
+}
+
+.authform__error {
+  background: var(--porcelain-3);
+  box-shadow: inset 0 1px 2px rgb(74 100 91 / 18%);
+  color: #7d3b34;
+  border-left: 3px solid #a8594e;
+}
+
+/* ---- chat ------------------------------------------------------------- */
+
+/* Chat is a participant in the room, not a floating card over it. It gets the
+   lightest plate in the system so it reads as part of the room's own surface. */
+.chat__input,
+.chat__form input {
+  background: var(--porcelain-3);
+  box-shadow: var(--porcelain-sunken);
+  border: 0;
+  color: var(--ink-1);
+}
+
+.chat__input::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+
+.chat__author { color: var(--ink-1); font-weight: 650; }
+.chat__text { color: var(--ink-2); }
+.chat__msg[data-system='true'] { color: var(--ink-3); }
+
+.reaction-btn {
+  background: var(--porcelain-1);
+  border: 0;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 74%),
+    1px 2px 4px -2px rgb(74 100 91 / 26%);
+  color: var(--ink-2);
+}
+
+.reaction-btn[data-react='true'],
+.reaction-btn[aria-pressed='true'] {
+  box-shadow: var(--porcelain-sunken);
+  color: var(--ink-1);
+}
+
+/* ---- settings --------------------------------------------------------- */
+
+.segmented {
+  background: var(--porcelain-3);
+  box-shadow: var(--porcelain-sunken);
+  border-radius: var(--r-pill);
+}
+
+.segmented button { color: var(--ink-2); }
+
+.segmented button[data-active] {
+  background: linear-gradient(160deg, var(--porcelain-0), var(--porcelain-1));
+  color: var(--ink-1);
+  box-shadow:
+    2px 3px 7px -2px rgb(74 100 91 / 34%),
+    inset 0 1px 0 rgb(255 255 255 / 88%);
+}
+
+.switch {
+  background: var(--porcelain-3);
+  box-shadow: var(--porcelain-sunken);
+  border: 0;
+}
+
+.switch[data-on='true'],
+.switch[aria-checked='true'] {
+  background: linear-gradient(160deg, #8aa79c, #77958a);
+  box-shadow:
+    inset 0 2px 4px rgb(58 80 72 / 26%),
+    inset 0 -1px 0 rgb(255 255 255 / 30%);
+}
+
+.switch__knob {
+  background: linear-gradient(160deg, #ffffff, var(--porcelain-0));
+  box-shadow:
+    1px 2px 5px -1px rgb(58 80 72 / 46%),
+    inset 0 1px 0 rgb(255 255 255 / 96%);
+}
+
+.setting__hint,
+.capability__note,
+.accountrow__hint { color: var(--ink-3); }
+
+.setting__value,
+.setting__code {
+  color: var(--ink-2);
+}
+
+/* ---- artist hero ------------------------------------------------------ */
+
+.artisthero {
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+
+.artisthero__art {
+  box-shadow:
+    0 18px 36px -14px rgb(58 80 72 / 46%),
+    0 6px 14px -6px rgb(58 80 72 / 28%);
+  border-radius: var(--r-md);
+}
+
+.artistview__note { color: var(--ink-3); }
+
+/* ---- queue reorder ---------------------------------------------------- */
+
+.roomqueue__move {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+/* A 30px target meets the 24px minimum while the group stays compact enough
+   that a row is still mostly title. */
+.iconbtn--sm {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--ink-2);
+}
+
+.iconbtn--sm:hover:not(:disabled) {
+  background: rgb(67 92 84 / 0.10);
+  color: var(--ink-1);
+}
+
+.iconbtn--sm:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+/* The arrow glyphs are horizontal in the icon set; vertical reads as
+   up/down in a list. */
+.icon-rot-up { transform: rotate(90deg); }
+.icon-rot-down { transform: rotate(-90deg); }

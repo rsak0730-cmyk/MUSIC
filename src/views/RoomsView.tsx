@@ -365,14 +365,39 @@ export function RoomsView(props: RoomsViewProps): React.JSX.Element {
                     <span className="roomqueue__artist">{item.artist}</span>
                   </span>
                 </button>
-                <button
-                  type="button"
-                  className="iconbtn"
-                  aria-label={`Remove ${item.title}`}
-                  onClick={() => room.send({ type: 'QUEUE_REMOVE', itemId: item.id })}
-                >
-                  <Icon name="x" size={15} />
-                </button>
+                <div className="roomqueue__move">
+                  {/* Reorder. Drag-and-drop is the obvious gesture but is hostile
+                      inside a scrolling list on a phone — a drag that starts on a
+                      row is far more likely to be a scroll. Discrete buttons are
+                      unambiguous, work with a screen reader, and the server
+                      already validates index and membership. */}
+                  <button
+                    type="button"
+                    className="iconbtn iconbtn--sm"
+                    aria-label={`Move ${item.title} up`}
+                    disabled={index === 0}
+                    onClick={() => room.send({ type: 'QUEUE_MOVE', itemId: item.id, toIndex: index - 1 })}
+                  >
+                    <Icon name="prev" size={14} className="icon-rot-up" />
+                  </button>
+                  <button
+                    type="button"
+                    className="iconbtn iconbtn--sm"
+                    aria-label={`Move ${item.title} down`}
+                    disabled={index === snapshot!.queue.length - 1}
+                    onClick={() => room.send({ type: 'QUEUE_MOVE', itemId: item.id, toIndex: index + 1 })}
+                  >
+                    <Icon name="next" size={14} className="icon-rot-down" />
+                  </button>
+                  <button
+                    type="button"
+                    className="iconbtn iconbtn--sm"
+                    aria-label={`Remove ${item.title}`}
+                    onClick={() => room.send({ type: 'QUEUE_REMOVE', itemId: item.id })}
+                  >
+                    <Icon name="x" size={15} />
+                  </button>
+                </div>
               </li>
             ))}
             {snapshot!.queue.length === 0 && <li className="roomqueue__empty">Nothing queued. Search below.</li>}

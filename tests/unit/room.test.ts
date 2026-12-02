@@ -188,6 +188,47 @@ describe('queue', () => {
     expect(clamped.value.map((q) => q.id)).toEqual(['c', 'a', 'b']);
   });
 
+  it('reorders byte-for-byte against the buttons the UI ships', () => {
+    // The reorder UI sends index-1 / index+1. Those two calls must be exact
+    // inverses of each other or a tap-up followed by a tap-down silently
+    // permutes the queue for everyone in the room.
+    const room = mkRoom();
+    for (const id of ['a', 'b', 'c', 'd']) room.queueAdd(item(id), 'u2');
+    const ids = (): string[] => {
+      const snap = room.snapshot();
+      return snap.queue.map((q) => q.id);
+    };
+    expect(ids()).toEqual(['a', 'b', 'c', 'd']);
+
+    const down = (id: string, index: number) => room.queueMove(id, index + 1, 'u2');
+    const up = (id: string, index: number) => room.queueMove(id, index - 1, 'u2');
+
+    const moved = down('a', 0);
+    if (!moved.ok) throw new Error('move failed');
+    expect(ids()).toEqual(['b', 'a', 'c', 'd']);
+
+    const back = up('a', 1);
+    if (!back.ok) throw new Error('move failed');
+    expect(ids()).toEqual(['a', 'b', 'c', 'd']);
+
+    // Moving the last item down must not drop it off the end. The UI disables
+    // the button, but the server is the authority and the client can lie.
+    const last = down('d', 3);
+    if (!last.ok) throw new Error('move failed');
+    expect(ids()).toEqual(['a', 'b', 'c', 'd']);
+
+    // ...and moving the first item up must not reorder anything either.
+    const first = up('a', 0);
+    if (!first.ok) throw new Error('move failed');
+    expect(ids()).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('refuses reorder from a peer who is not in the room', () => {
+    const room = mkRoom();
+    room.queueAdd(item('a'), 'u2');
+    expect(room.queueMove('a', 0, 'stranger')).toEqual({ ok: false, code: 'not_in_room' });
+  });
+
   it('removes items and reports unknown ids', () => {
     const room = mkRoom();
     room.queueAdd(item('a'), 'u2');

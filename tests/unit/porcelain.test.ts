@@ -140,11 +140,69 @@ describe('no fake glass', () => {
     'src/styles/app.css',
   ].map((f) => read(f)).join('\n');
 
-  it('does not use backdrop-filter as a glass simulation', () => {
-    // The rejected look. A backdrop-filter is only legitimate for a scrim or a
-    // focus dim, never as the material itself — those are declared in base.css
-    // and app.css for scrims only, and this test pins the count.
+  it('uses no backdrop-filter blur anywhere', () => {
+    // The rejected look, in every form. The fallback used to blur the dock at
+    // 10px and call it glass; it is now an opaque porcelain plate that states
+    // what it is. There is no budget for this any more — the count is zero.
     const uses = [...css.matchAll(/backdrop-filter:\s*blur\(/g)];
-    expect(uses.length, 'blur() reappeared as a material').toBeLessThanOrEqual(3);
+    expect(uses.length, `blur() reappeared ${uses.length} time(s) as a material`).toBe(0);
+  });
+
+  it('ships an opaque fallback rather than a transparent one', () => {
+    // With blur gone, a translucent plate would put page content behind the
+    // controls. The dock's non-WebGL path must be solid and shadowed.
+    const glass = read('src/styles/glass.css');
+    const fallback = glass.slice(glass.indexOf("html[data-glass-renderer='css']"));
+    expect(fallback).toMatch(/var\(--porcelain-0\)/);
+    expect(fallback).toMatch(/backdrop-filter:\s*none/);
+    expect(fallback, 'fallback lost its cast shadow').toMatch(/rgb\(58 80 72 \/ 44%\)/);
+  });
+});
+
+describe('the stylesheet cascade', () => {
+  it('loads porcelain.css last so its rules can actually win', () => {
+    // This was a real defect: porcelain.css was imported before app.css, so at
+    // equal specificity every material override lost to the old dark-stage rule
+    // and only the custom properties took effect. The views "converted" in the
+    // previous pass were therefore not converted at all on screen.
+    const main = read('src/main.tsx');
+    const order = [...main.matchAll(/import '\.\/styles\/([\w-]+)\.css'/g)].map((m) => m[1]);
+    expect(order.length).toBeGreaterThan(3);
+    expect(order.at(-1), `import order was ${order.join(', ')}`).toBe('porcelain');
+    expect(order.indexOf('app')).toBeLessThan(order.indexOf('porcelain'));
+  });
+});
+
+describe('porcelain rules name classes that exist', () => {
+  const porcelain = read('src/styles/porcelain.css');
+  const sources = [
+    'src/views/RoomsView.tsx', 'src/views/LibraryView.tsx', 'src/views/HomeView.tsx',
+    'src/views/ExploreView.tsx', 'src/views/SettingsView.tsx', 'src/views/ArtistView.tsx',
+    'src/components/QueuePanel.tsx', 'src/components/ChatPanel.tsx', 'src/components/Sheets.tsx',
+    'src/components/AuthSheet.tsx', 'src/components/Track.tsx', 'src/components/Transport.tsx',
+    'src/views/PlayerView.tsx', 'src/views/FeaturesView.tsx', 'src/views/ServerSetup.tsx',
+  ].map((f) => read(f)).join('\n');
+
+  it('every view class it styles appears in the markup', () => {
+    // Catches the inverse of a missing style: a rule written for a class that
+    // was renamed in the JSX, which reads as "done" but paints nothing. This
+    // caught .acard__art and .tcard__art, neither of which existed.
+    //
+    // `porcelain*` is the opposite case: it is the intentional utility API for
+    // future markup, so it is exempt by name rather than by omission.
+    const classes = new Set(
+      [...porcelain.matchAll(/^\.([a-z][a-z0-9_-]*)(?=[\s,{:[.])/gm)]
+        .map((m) => m[1])
+        .filter((c): c is string => Boolean(c)),
+    );
+    const orphans = [...classes].filter(
+      (c) => !c.startsWith('porcelain') && !sources.includes(c) && !porcelain.includes(`data-${c}`),
+    );
+    expect(orphans, `porcelain.css styles classes no view uses: ${orphans.join(', ')}`).toEqual([]);
+  });
+
+  it('documents the utility API as intentional', () => {
+    // So the exemption above cannot rot into "we stopped checking".
+    expect(porcelain).toMatch(/utility API/i);
   });
 });
