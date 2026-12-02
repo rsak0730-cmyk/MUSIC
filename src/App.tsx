@@ -95,10 +95,24 @@ function Shell(): React.JSX.Element {
   }, [bridge.playerReady, bridge.controllerRef]);
 
   const roomActive = Boolean(room.snapshot);
+
+  // Mirror the room's item into the player store.
+  //
+  // The player UI renders from the store, not from the room, so without this a
+  // device in a room shows whatever it last played locally while the room plays
+  // something else — the title, artwork and duration would all be wrong, and the
+  // seek slider would be scaled to the wrong length.
+  //
+  // Written as a `source`-tagged playQueue so the store knows these items came
+  // from the room and does not treat them as a local queue change.
+
   useRoomPlayback({
     room,
     provider,
-    loaded: bridge.playerReady,
+    // Not playerReady: that only means the IFrame API exists. The barrier must
+    // hear about this specific video being loaded, or the room schedules a start
+    // this device cannot meet and it spends the track catching up.
+    loaded: bridge.cued,
     buffering: bridge.buffering,
     loadedVideoId: bridge.loadedVideoId,
     preload: (videoId, positionMs) => {
@@ -278,6 +292,9 @@ function Shell(): React.JSX.Element {
         },
       ],
       startIndex: 0,
+      // The reducer keeps room mode for a room-sourced queue, so this no longer
+      // depends on the mode dispatch below to undo a forced 'solo'.
+      source: 'room',
     });
     player.dispatch({ type: 'mode', mode: 'room' });
     // eslint-disable-next-line react-hooks/exhaustive-deps

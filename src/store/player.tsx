@@ -134,7 +134,11 @@ export function playerReducer(state: PlayerState, action: PlayerAction): PlayerS
         durationMs: items[start]!.durationMs,
         error: null,
         unavailableReason: null,
-        mode: 'solo',
+        // A queue from the room keeps the player in room mode. Forcing 'solo'
+        // here used to undo the mode a join had just set, so the player stopped
+        // labelling itself as a listening room the moment the room's track was
+        // mirrored into it.
+        mode: action.source === 'room' ? 'room' : 'solo',
       };
     }
     case 'playNow': {

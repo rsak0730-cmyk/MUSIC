@@ -115,6 +115,30 @@ export class YouTubeController {
     return this.currentId;
   }
 
+  /**
+   * True once the *current* video is cued and can start on command.
+   *
+   * This is the only honest gate for answering READY. `isReady` means the IFrame
+   * API object exists, which is true before any video has been loaded — a device
+   * that acknowledged on that would tell the room it could start, and then start
+   * late because it was still fetching the video.
+   */
+  get cued(): boolean {
+    // CUED (5) is "loaded and ready to start on command". PAUSED (2) also counts
+    // when reached without playing: a player that was cued and then had a seek
+    // applied is loaded even though it is no longer reporting 5.
+    return this.rawState === 5 || this.rawState === 2;
+  }
+
+  /**
+   * Raw IFrame state for the current video, or null before any has been cued.
+   *
+   * The mapped status cannot answer this: the API reports CUED (5) and
+   * UNSTARTED (-1), and `statusFromState` maps both to 'idle' because the UI does
+   * not care about the difference. The barrier does care.
+   */
+  private rawState: number | null = null;
+
   async init(): Promise<void> {
     if (this.ready) return;
     const YT = await loadYouTubeApi();
@@ -142,6 +166,7 @@ export class YouTubeController {
           },
           onStateChange: (event: { data: number }) => {
             if (!this.YT) return;
+            this.rawState = event.data;
             const status = statusFromState(this.YT, event.data);
             this.callbacks.onStatus(status);
           },
@@ -157,6 +182,9 @@ export class YouTubeController {
   load(videoId: string, startMs = 0, autoplay = true): void {
     if (!this.player) return;
     this.currentId = videoId;
+    // A new load is not cued until the player says so; keeping the old value
+    // would acknowledge a video that is no longer loaded.
+    this.rawState = null;
     this.callbacks.onStatus('loading');
     const startSeconds = Math.max(0, startMs / 1000);
     // cueVideoById, not loadVideoById-then-pause: loading with autoplay off must

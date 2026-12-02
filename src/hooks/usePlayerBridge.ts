@@ -46,6 +46,14 @@ export interface PlayerBridgeApi {
   controllerRef: React.RefObject<YouTubeController | null>;
   /** True while the provider is stalled. */
   buffering: boolean;
+  /**
+   * True once the *current* video is loaded and can start on command.
+   *
+   * Distinct from `playerReady`, which only means the IFrame API object exists.
+   * Answering the room's prepare barrier with `playerReady` would tell the server
+   * this device can start before it has the media.
+   */
+  cued: boolean;
   /** The video id the local player currently has. */
   loadedVideoId: string | null;
 }
@@ -60,6 +68,11 @@ export function usePlayerBridge(enabled: boolean): PlayerBridgeApi {
   // The store filters 'buffering' out because it flickers in the UI, but the
   // sync engine needs it: a stalled player must not be seeked.
   const [buffering, setBuffering] = useState(false);
+  // Re-read on every status change; a cue transition is a status change.
+  const [cued, setCued] = useState(false);
+  // Which video is actually loaded. State rather than a ref read, because the
+  // room's READY gate re-runs when this changes and a ref would not re-render.
+  const [loadedVideoId, setLoadedVideoId] = useState<string | null>(null);
   const recordedRef = useRef<string | null>(null);
   const track = currentTrack(state);
 
@@ -71,6 +84,10 @@ export function usePlayerBridge(enabled: boolean): PlayerBridgeApi {
     const controller = new YouTubeController(host, {
       onStatus: (status: PlayerStatus) => {
         setBuffering(status === 'buffering');
+        // The controller knows whether the current video is cued; the status
+        // alone cannot say, because CUED and UNSTARTED both surface as 'idle'.
+        setCued(controller.cued);
+        setLoadedVideoId(controller.videoId);
         if (status === 'buffering') return;
         dispatch({ type: 'status', status: status === 'idle' ? 'idle' : status });
       },
@@ -207,7 +224,9 @@ export function usePlayerBridge(enabled: boolean): PlayerBridgeApi {
     prev,
     controllerRef,
     buffering,
-    loadedVideoId: controllerRef.current?.videoId ?? null,
+    cued,
+    loadedVideoId,
+
   };
 }
 
