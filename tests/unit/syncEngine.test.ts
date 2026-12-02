@@ -486,3 +486,61 @@ describe('provider failure', () => {
     expect(statuses.at(-1)).not.toBe('synchronised');
   });
 });
+
+/**
+ * Network degradation mid-session.
+ *
+ * The brief asks what happens when latency and jitter increase while a room is
+ * playing. The interesting part is not that the engine survives — it is that it
+ * keeps playing rather than thrashing, and that it does not convert a bad
+ * measurement into a violent correction.
+ */
+describe('latency and jitter increase', () => {
+  it('does not seek the player just because measurements got slower', async () => {
+    // A device whose clock samples suddenly have 600 ms round trips has a worse
+    // *estimate*, not a worse position. Seeking on that would move a device that
+    // is already in the right place.
+    const { engine, provider, clock } = playingEngine(0);
+    const before = provider.seekCalls.length;
+
+    for (let i = 0; i < 6; i += 1) {
+      engine.addClockSample({ offsetMs: 0, rttMs: 600 + i * 40 });
+    }
+    await engine.correct();
+
+    expect(provider.seekCalls.length).toBe(before);
+    // The samples all agree on a zero offset; only their round trips differ. So
+    // the estimate must stay at zero rather than drifting by half a round trip,
+    // which is the error a naive average would introduce.
+    expect(Math.abs(engine.serverNow() - clock.now)).toBeLessThan(50);
+  });
+
+  it('keeps correcting after latency returns to normal', async () => {
+    // The failure this guards is a clock estimator that latches onto the worst
+    // sample it ever saw: the room would then stay permanently skewed.
+    const { engine, provider } = playingEngine(0);
+    for (let i = 0; i < 8; i += 1) engine.addClockSample({ offsetMs: 0, rttMs: 900 });
+    for (let i = 0; i < 8; i += 1) engine.addClockSample({ offsetMs: 0, rttMs: 20 });
+    expect(engine.clockState.rttMs).toBeLessThan(120);
+
+    // And a device that has genuinely drifted is still corrected afterwards.
+    provider.skewMs = 3_000;
+    await engine.correct();
+    expect(provider.seekCalls.length).toBeGreaterThan(0);
+  });
+
+  it('rate-limits corrections when jitter keeps crossing the seek threshold', async () => {
+    // Alternating between just-inside and just-outside the seek threshold is
+    // what jitter looks like to a drift policy. Without a cooldown it produces a
+    // seek on every poll, which is worse than the drift.
+    const { engine, provider } = playingEngine(0);
+    let seeks = 0;
+    for (let i = 0; i < 8; i += 1) {
+      provider.skewMs = i % 2 === 0 ? 900 : 0;
+      await engine.correct();
+      seeks = provider.seekCalls.length;
+    }
+    // Eight correction cycles at the same instant must not produce eight seeks.
+    expect(seeks).toBeLessThanOrEqual(1);
+  });
+});

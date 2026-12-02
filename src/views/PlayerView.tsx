@@ -42,6 +42,19 @@ export interface PlayerViewProps {
   onSeekRequested?: (positionMs: number) => void;
   /** True when this device may drive the room; the slider is read-only otherwise. */
   canControlRoom?: boolean;
+  /**
+   * Present only in a room. Transport presses become requests to the server
+   * instead of local actions.
+   *
+   * Both are needed together: `onToggle`/`onSkip` are how the room is driven, and
+   * the local `bridge` handlers must not fire, or this device would act twice —
+   * once now and once when the authoritative frame arrives.
+   */
+  onRoomTransport?: {
+    toggle: () => void;
+    seek: (positionMs: number) => void;
+    skip: (direction: 'next' | 'previous') => void;
+  };
   /** Present only in a room: drives the drift indicator. */
   sync?: { phase: RoomPhase; connection: 'connecting' | 'open' | 'reconnecting' | 'closed' | 'offline';
     ready: { ready: number; expect: number } | null; drift: SyncStatusType; driftMs: number; calibrated: boolean };
@@ -261,20 +274,39 @@ export function PlayerView(props: PlayerViewProps): React.JSX.Element | null {
               >
                 <Icon name="shuffle" size={20} />
               </button>
-              <button type="button" className="iconbtn iconbtn--lg" aria-label="Previous track" onClick={props.bridge.prev}>
+              <button
+                type="button"
+                className="iconbtn iconbtn--lg"
+                aria-label="Previous track"
+                disabled={props.onRoomTransport !== undefined && props.canControlRoom === false}
+                onClick={() =>
+                  props.onRoomTransport
+                    ? props.onRoomTransport.skip('previous')
+                    : props.bridge.prev()
+                }
+              >
                 <Icon name="prev" size={26} />
               </button>
               <button
                 type="button"
                 className="playbtn"
                 aria-label={state.status === 'playing' ? 'Pause' : 'Play'}
-                onClick={props.bridge.toggle}
+                disabled={props.onRoomTransport !== undefined && props.canControlRoom === false}
+                onClick={() => (props.onRoomTransport ? props.onRoomTransport.toggle() : props.bridge.toggle())}
                 data-state={state.status}
               >
                 <Icon name={state.status === 'playing' ? 'pause' : 'play'} size={28} />
                 {state.status === 'loading' && <span className="playbtn__spin" />}
               </button>
-              <button type="button" className="iconbtn iconbtn--lg" aria-label="Next track" onClick={props.bridge.next}>
+              <button
+                type="button"
+                className="iconbtn iconbtn--lg"
+                aria-label="Next track"
+                disabled={props.onRoomTransport !== undefined && props.canControlRoom === false}
+                onClick={() =>
+                  props.onRoomTransport ? props.onRoomTransport.skip('next') : props.bridge.next()
+                }
+              >
                 <Icon name="next" size={26} />
               </button>
               <button

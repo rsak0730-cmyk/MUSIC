@@ -724,6 +724,31 @@ function Shell(): React.JSX.Element {
               : undefined
           }
           canControlRoom={!roomActive || room.role === 'host'}
+          onRoomTransport={
+            roomActive
+              ? {
+                  // Every press is a request. The answer comes back as an
+                  // authoritative frame, which the engine applies — including
+                  // on this device, so the host cannot race ahead of the room.
+                  // The buttons are disabled for members, and this is the
+                  // second guard: a disabled attribute is a hint, not a
+                  // permission system, and a keyboard or automation path can
+                  // still reach the handler.
+                  toggle: () => {
+                    if (room.role !== 'host') return;
+                    room.send({ type: 'CONTROL', action: room.frame?.playing ? 'pause' : 'play' });
+                  },
+                  seek: (positionMs: number) => {
+                    if (room.role !== 'host') return;
+                    room.send({ type: 'SEEK', positionMs, againstSeq: room.frame?.seq });
+                  },
+                  skip: (direction) => {
+                    if (room.role !== 'host') return;
+                    room.send({ type: 'CONTROL', action: direction });
+                  },
+                }
+              : undefined
+          }
           sync={
             roomActive
               ? {
