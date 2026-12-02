@@ -121,6 +121,14 @@ export function useRoomPlayback({
     void engine.applyFrame(frame);
   }, [engine, room.frame, follow]);
 
+  // Tell the engine whether the room is playing a live stream. Read from the
+  // room's item rather than the frame, because the frame describes a timeline
+  // and a live stream does not have one.
+  useEffect(() => {
+    if (!engine) return;
+    engine.setLive(room.snapshot?.nowPlaying?.item.live === true);
+  }, [engine, room.snapshot?.nowPlaying?.item.live, room.snapshot?.nowPlaying?.item.id]);
+
   // Answer the barrier only when the media is genuinely loaded.
   useScheduledPlayback({
     prepare: room.prepare,

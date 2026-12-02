@@ -21,6 +21,16 @@ export interface MediaItem {
   thumbnail: string;
   /** Best-effort duration in ms; 0 when unknown. */
   durationMs: number;
+  /**
+   * A live stream rather than a finite item.
+   *
+   * Optional and defaults to false so every existing client keeps working: an
+   * older client omits it, which reads as "not live", and that is exactly what
+   * it would have assumed anyway. A live item is never drift-corrected by
+   * seeking towards a scheduled position — its timeline moves with the encoder,
+   * not with the room.
+   */
+  live?: boolean;
   addedById: string;
   addedByName: string;
 }
@@ -476,6 +486,9 @@ export function parseMediaItem(raw: unknown): MediaItem | null {
       typeof it.durationMs === 'number' && Number.isFinite(it.durationMs) && it.durationMs > 0
         ? Math.min(it.durationMs, 24 * 60 * 60 * 1000)
         : 0,
+    // Only ever set when the sender actually said so. An absent flag means "not
+    // live" for every client that predates it.
+    ...(it.live === true ? { live: true } : {}),
     addedById: typeof it.addedById === 'string' ? it.addedById.slice(0, 48) : '',
     addedByName: typeof it.addedByName === 'string' ? clip(it.addedByName, 24) : '',
   };

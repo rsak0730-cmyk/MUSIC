@@ -300,6 +300,14 @@ export class SyncEngine {
     if (!frame || !frame.playing) return;
     if (providerState === 'loading') return;
 
+    // A live stream is kept playing at the edge, not corrected towards a
+    // position. Seeking a live stream to an expected VOD position chases an edge
+    // that is itself moving, and the result is worse than doing nothing.
+    if (this.live) {
+      this.setStatus('synchronised');
+      return;
+    }
+
     const serverNow = this.serverNow();
     const expected = positionAtScheduled(frame.positionMs, frame.serverTime, serverNow);
     const buffering = this.provider.isBuffering();
@@ -356,6 +364,22 @@ export class SyncEngine {
     this.lastFrame = frame;
   }
 
+  /**
+   * Tell the engine that the current item is a live stream.
+   *
+   * A frame carries a position and a scheduled instant, which are VOD concepts:
+   * a live stream's timeline moves with the encoder, and seeking towards an
+   * "expected" position derived from a scheduled start would chase the edge
+   * while the edge moves away. The engine therefore keeps playing and reports a
+   * live status instead of correcting, and the room's phase is what tells every
+   * device where they are.
+   *
+   * Reset by the caller when the room moves to a non-live item.
+   */
+  setLive(live: boolean): void {
+    this.live = live;
+  }
+
   /* ------------------------------------------------------------ recovery */
 
   /** Called when the socket drops: record when recovery started. */
@@ -389,6 +413,8 @@ export class SyncEngine {
 
   /** True after the provider reported an error and until it plays again. */
   private providerFailed = false;
+  /** True while the current room item is a live stream. */
+  private live = false;
 
   private setStatus(next: SyncStatus): void {
     if (this.status === next) return;

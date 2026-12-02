@@ -47,9 +47,9 @@ function client(name) {
   };
 }
 
-const item = (id, title) => ({
+const item = (id, title, extra = {}) => ({
   id, videoId: 'dQw4w9WgXcQ', title, artist: 'Artist', thumbnail: '',
-  durationMs: 200_000, addedById: 'x', addedByName: 'X',
+  durationMs: 200_000, addedById: 'x', addedByName: 'X', ...extra,
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -92,6 +92,16 @@ member.send({ type: 'JOIN_ROOM', code, name: 'Member' });
 const joined = await member.next('ROOM_STATE');
 check('a second device joins', joined.room.peers.length === 2);
 check('the second device is a member', joined.you.role === 'member');
+
+// ------------------------------------------------------------- live items
+// A live item must reach the devices marked as live, and a finite one must not
+// carry the flag at all — a client that reads it as live would stop correcting
+// drift on every ordinary track.
+host.send({ type: 'PLAY_MEDIA', item: item('live1', 'A live stream', { live: true }) });
+const livePrep = await member.next('PREPARE');
+check('a live item reaches every device marked live', livePrep.item.live === true);
+await host.next('PREPARE');
+host.drain(); member.drain();
 
 // ------------------------------------------------------- scheduled playback
 const [h1, m1] = await barrier(host, [member], { type: 'PLAY_MEDIA', item: item('a', 'Track A') });

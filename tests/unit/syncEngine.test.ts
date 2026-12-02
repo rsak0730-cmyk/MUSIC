@@ -544,3 +544,42 @@ describe('latency and jitter increase', () => {
     expect(seeks).toBeLessThanOrEqual(1);
   });
 });
+
+/**
+ * Live items in a room.
+ *
+ * A live stream has no fixed timeline, so the VOD correction loop is wrong for
+ * it: the "expected position" advances with a scheduled start while the edge
+ * advances with the encoder. These pin that the engine leaves it alone rather
+ * than chasing it.
+ */
+describe('live media', () => {
+  it('does not seek a live stream towards an expected position', async () => {
+    const { engine, provider } = playingEngine(4_000);
+    engine.setLive(true);
+    await engine.correct();
+    expect(provider.seekCalls).toHaveLength(0);
+    // It also must not "nudge" the rate to catch up with an edge it cannot see.
+    expect(provider.rateCalls).toHaveLength(0);
+  });
+
+  it('resumes normal correction when the room returns to a finite item', async () => {
+    const { engine, provider } = playingEngine(4_000);
+    engine.setLive(true);
+    await engine.correct();
+    expect(provider.seekCalls).toHaveLength(0);
+
+    engine.setLive(false);
+    await engine.correct();
+    expect(provider.seekCalls.length).toBeGreaterThan(0);
+  });
+
+  it('still reports failure for a live stream whose player died', async () => {
+    // "Leave it alone" must not extend to a player that cannot play at all.
+    const { engine, provider, statuses } = playingEngine(0);
+    engine.setLive(true);
+    provider.emitState('error');
+    await engine.correct();
+    expect(statuses.at(-1)).toBe('failed');
+  });
+});

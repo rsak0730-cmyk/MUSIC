@@ -135,3 +135,31 @@ describe('parseClientMessage', () => {
     });
   });
 });
+
+describe('live flag on media items', () => {
+  it('carries an explicitly live item through the parser', () => {
+    const item = parseMediaItem({
+      id: 'm1', videoId: 'dQw4w9WgXcQ', title: 'Live', artist: 'A',
+      thumbnail: '', durationMs: 0, addedById: 'x', addedByName: 'X', live: true,
+    });
+    expect(item?.live).toBe(true);
+  });
+
+  it('treats an item that does not mention it as not live', () => {
+    // Every client written before this field sends no flag. Reading that as
+    // "live" would stop drift correction for every older device.
+    const item = parseMediaItem({
+      id: 'm2', videoId: 'dQw4w9WgXcQ', title: 'VOD', artist: 'A',
+      thumbnail: '', durationMs: 1000, addedById: 'x', addedByName: 'X',
+    });
+    expect(item?.live).toBeUndefined();
+  });
+
+  it('does not accept a truthy non-boolean as live', () => {
+    const item = parseMediaItem({
+      id: 'm3', videoId: 'dQw4w9WgXcQ', title: 'X', artist: 'A',
+      thumbnail: '', durationMs: 1000, addedById: 'x', addedByName: 'X', live: 'yes',
+    });
+    expect(item?.live).toBeUndefined();
+  });
+});
