@@ -418,10 +418,44 @@ describe('Acceptance 7 — listening rooms', () => {
         item: { id: 'mi_1', videoId: 'kJQP7kiw5Fk', title: 'Despacito', artist: 'Luis Fonsi', thumbnail: '', durationMs: 282000, addedById: 'h', addedByName: 'Host' },
       }),
     );
-    const sync = await memberInbox.next('SYNC');
-    expect(sync.frame.itemId).toBe('mi_1');
-    expect(sync.frame.playing).toBe(true);
-    expect(typeof sync.frame.positionMs).toBe('number');
+    // The start is now prepared, not fired immediately: the server asks every
+    // device to load the media first. The room cannot begin until the members
+    // that are present have reported ready.
+    const prepare = await memberInbox.next('PREPARE');
+    expect(prepare.item.id).toBe('mi_1');
+    expect(typeof prepare.prepareId).toBe('string');
+    expect(prepare.expect).toBe(2);
+    expect(prepare.deadlineServerTime).toBeGreaterThan(Date.now());
+
+    // The host receives the same barrier; it is not exempt from preparing.
+    // Read the host's collected messages rather than awaiting a second PREPARE:
+    // the inbox resolves by type and would return the same message twice.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const hostPrepare = [...hostInbox.messages]
+      .reverse()
+      .find((m) => m.type === 'PREPARE');
+    expect(hostPrepare, 'host never received PREPARE').toBeTruthy();
+    expect(hostPrepare.prepareId).toBe(prepare.prepareId);
+
+    // Answer ready from both devices.
+    member.send(JSON.stringify({ type: 'READY', prepareId: prepare.prepareId }));
+    host.send(JSON.stringify({ type: 'READY', prepareId: hostPrepare.prepareId }));
+
+    // The commit carries one scheduled instant for the whole room, and it is in
+    // the future so a device with a slow path can still schedule against it.
+    const commit = await memberInbox.next('COMMIT');
+    expect(commit.frame.itemId).toBe('mi_1');
+    expect(commit.frame.playing).toBe(true);
+    expect(typeof commit.frame.positionMs).toBe('number');
+    expect(commit.frame.playAtServerTime).toBeGreaterThan(commit.frame.serverTime);
+
+    // Every device, including the host, is told the same instant. This is the
+    // core guarantee: the host does not start on its own clock.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const hostCommit = [...hostInbox.messages].reverse().find((m) => m.type === 'COMMIT');
+    expect(hostCommit, 'host never received COMMIT').toBeTruthy();
+    expect(hostCommit.frame.playAtServerTime).toBe(commit.frame.playAtServerTime);
+    expect(hostCommit.frame.seq).toBe(commit.frame.seq);
 
     // And the item itself reaches everyone through the room state.
     const nowPlaying = await memberInbox.next('NOW_PLAYING');

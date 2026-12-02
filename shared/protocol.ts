@@ -6,7 +6,7 @@
  * semantics must not change without a PROTOCOL_VERSION bump.
  */
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /* ------------------------------------------------------------------ domain */
 
@@ -74,6 +74,55 @@ export interface RoomSnapshot {
 
 /* ------------------------------------------------------- client -> server */
 
+/* ------------------------------------------------- playback capabilities */
+
+/**
+ * What a provider can actually do. Explicit rather than assumed: YouTube cannot
+ * follow every operation an <audio> element can, and the sync policy must know
+ * that before it asks.
+ */
+export interface PlayerCapabilities {
+  /** Precise seeking is supported. */
+  seek: boolean;
+  /** `playbackRate` can be adjusted for drift correction. Not all providers can. */
+  rate: boolean;
+  /** The provider can report a buffering/ready state at all. */
+  bufferState: boolean;
+  /** Media length is known up front (false for live). */
+  duration: boolean;
+  /** A live stream rather than a finite item. */
+  live: boolean;
+  /** Playback can be paused. False for true live edges. */
+  pausable: boolean;
+}
+
+export const DEFAULT_CAPABILITIES: PlayerCapabilities = {
+  seek: true,
+  rate: true,
+  bufferState: true,
+  duration: true,
+  live: false,
+  pausable: true,
+};
+
+/** A device's report during the prepare barrier. */
+export interface ReadyReport {
+  /** Server-clock arrival estimate for this member's READY, null if guessed. */
+  prepareMs: number | null;
+}
+
+/**
+ * Lifecycle a room's playback goes through during a scheduled start.
+ *
+ *   idle      nothing loaded
+ *   preparing host asked for a start; members are loading the item
+ *   scheduled a commit exists and starts in the future
+ *   playing   playback is running
+ *   paused    paused at a known position
+ *   stalled   playback is running but the server has no live members ready
+ */
+export type RoomPhase = 'idle' | 'preparing' | 'scheduled' | 'playing' | 'paused' | 'stalled';
+
 export type ClientMessage =
   | { type: 'PING'; t0: number }
   | { type: 'CREATE_ROOM'; name: string; code?: string }
@@ -84,7 +133,20 @@ export type ClientMessage =
   | { type: 'PLAY_MEDIA'; item: MediaItem }
   | { type: 'PLAY_QUEUE_ITEM'; itemId: string }
   | { type: 'CONTROL'; action: 'play' | 'pause' | 'next' | 'previous' }
-  | { type: 'SEEK'; positionMs: number }
+  | {
+      type: 'SEEK';
+      positionMs: number;
+      /**
+       * Sequence the client last applied. The server rejects a seek computed
+       * against a timeline the room has already moved past, which is what
+       * happens when two hosts-lookalikes (host + promoted host) act at once.
+       */
+      againstSeq?: number;
+    }
+  /** A device finished loading the prepared item and is ready to start. */
+  | { type: 'READY'; prepareId: string; capabilities?: PlayerCapabilities }
+  /** A device's player stalled or recovered; drives buffering-aware correction. */
+  | { type: 'BUFFERING'; itemId: string; buffering: boolean }
   | { type: 'ENDED'; itemId: string }
   | { type: 'QUEUE_ADD'; item: MediaItem }
   | { type: 'QUEUE_REMOVE'; itemId: string }
@@ -105,7 +167,31 @@ export interface SyncFrame {
   serverTime: number;
   seq: number;
   /** What triggered the frame — lets the UI explain corrections. */
-  cause: 'play' | 'pause' | 'seek' | 'track' | 'tick' | 'ended' | 'join' | 'next' | 'previous';
+  cause:
+    | 'play'
+    | 'pause'
+    | 'seek'
+    | 'track'
+    | 'tick'
+    | 'ended'
+    | 'join'
+    | 'next'
+    | 'previous'
+    /** Scheduled commit: every device starts at this server instant. */
+    | 'commit';
+  /**
+   * Server-clock instant at which playback of `positionMs` begins.
+   *
+   * Present only on `commit` frames. Without it each device can only start
+   * "when the message arrived", which differs per device by the whole network
+   * path. With it, every device schedules against one shared instant and the
+   * difference is its own clock error rather than its own latency.
+   *
+   * Devices that read the frame after this instant have missed the start; they
+   * must seek to the current authoritative position instead of playing from
+   * the beginning (see `positionAt`).
+   */
+  playAtServerTime?: number;
 }
 
 export type ServerMessage =
@@ -114,6 +200,25 @@ export type ServerMessage =
   | { type: 'ROOM_STATE'; room: RoomSnapshot; you: { id: string; role: Role; hostToken: string | null } }
   | { type: 'PEER_LIST'; peers: Peer[] }
   | { type: 'SYNC'; frame: SyncFrame }
+  /**
+   * Prepare barrier. Every device must load `item` and answer READY before the
+   * server commits a start time. `deadlineServerTime` bounds the wait: devices
+   * that have not answered by then are treated as late and must catch up
+   * instead of blocking the room.
+   */
+  | {
+      type: 'PREPARE';
+      prepareId: string;
+      item: MediaItem;
+      positionMs: number;
+      /** How many members the barrier is waiting for right now. */
+      expect: number;
+      deadlineServerTime: number;
+    }
+  | { type: 'READY_PROGRESS'; prepareId: string; ready: number; expect: number }
+  /** The barrier completed; `frame` carries `playAtServerTime`. */
+  | { type: 'COMMIT'; frame: SyncFrame }
+  | { type: 'BUFFER_STATE'; peerId: string; buffering: boolean; phase: RoomPhase }
   | { type: 'QUEUE_UPDATED'; queue: MediaItem[] }
   | { type: 'NOW_PLAYING'; nowPlaying: NowPlaying | null }
   | { type: 'CHAT'; message: ChatMessage }
@@ -235,6 +340,40 @@ export function thumb(videoId: string, quality: 'default' | 'hq' | 'maxres' = 'h
 /* --------------------------------------------------------------- parsing */
 
 /** Narrowing helper: JSON → ClientMessage with structural validation. */
+/**
+ * Capabilities arrive from an untrusted device, so each flag is read as a
+ * strict boolean rather than trusted. A device claiming `rate: true` when its
+ * provider cannot change rate would make the drift policy issue commands that
+ * silently do nothing.
+ */
+export function parseCapabilities(raw: unknown): PlayerCapabilities | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const source = raw as Record<string, unknown>;
+  const flag = (key: keyof PlayerCapabilities): boolean => source[key] === true;
+  return {
+    seek: flag('seek'),
+    rate: flag('rate'),
+    bufferState: flag('bufferState'),
+    duration: flag('duration'),
+    live: flag('live'),
+    pausable: flag('pausable'),
+  };
+}
+
+/* --------------------------------------------------------------- limits */
+
+/** Upper bound on the prepare barrier. Beyond this the room starts without them. */
+export const PREPARE = {
+  /** How long members get to answer READY before the room starts without them. */
+  readyTimeoutMs: 6_000,
+  /** Minimum lead between commit and the scheduled start instant. */
+  minLeadMs: 350,
+  /** How far ahead of "now" a commit is scheduled, on top of measured RTT. */
+  baseLeadMs: 600,
+  /** Ceiling so a pathological RTT cannot delay a start absurdly. */
+  maxLeadMs: 3_000,
+} as const;
+
 export function parseClientMessage(raw: unknown): ClientMessage | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const msg = raw as Record<string, unknown>;
@@ -267,10 +406,35 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return msg.action === 'play' || msg.action === 'pause' || msg.action === 'next' || msg.action === 'previous'
         ? { type: 'CONTROL', action: msg.action }
         : null;
-    case 'SEEK':
-      return typeof msg.positionMs === 'number' && Number.isFinite(msg.positionMs) && msg.positionMs >= 0
-        ? { type: 'SEEK', positionMs: Math.min(msg.positionMs, 24 * 60 * 60 * 1000) }
-        : null;
+    case 'SEEK': {
+      if (typeof msg.positionMs !== 'number' || !Number.isFinite(msg.positionMs) || msg.positionMs < 0) {
+        return null;
+      }
+      const againstSeq =
+        typeof msg.againstSeq === 'number' && Number.isInteger(msg.againstSeq) && msg.againstSeq >= 0
+          ? msg.againstSeq
+          : undefined;
+      return {
+        type: 'SEEK',
+        positionMs: Math.min(msg.positionMs, 24 * 60 * 60 * 1000),
+        ...(againstSeq === undefined ? {} : { againstSeq }),
+      };
+    }
+
+    case 'READY': {
+      if (typeof msg.prepareId !== 'string' || !msg.prepareId) return null;
+      const capabilities = parseCapabilities(msg.capabilities);
+      return {
+        type: 'READY',
+        prepareId: msg.prepareId.slice(0, 64),
+        ...(capabilities ? { capabilities } : {}),
+      };
+    }
+
+    case 'BUFFERING': {
+      if (typeof msg.itemId !== 'string' || typeof msg.buffering !== 'boolean') return null;
+      return { type: 'BUFFERING', itemId: msg.itemId, buffering: msg.buffering };
+    }
     case 'ENDED':
       return typeof msg.itemId === 'string' ? { type: 'ENDED', itemId: msg.itemId } : null;
     case 'QUEUE_ADD': {

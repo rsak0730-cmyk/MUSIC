@@ -114,7 +114,7 @@ describe('connection lifecycle', () => {
     const client = await connect(url);
     const welcome = await client.next('WELCOME');
     expect(welcome.clientId).toMatch(/^u/);
-    expect(welcome.protocol).toBe(2);
+    expect(welcome.protocol).toBe(3);
     expect(Math.abs(welcome.serverTime - Date.now())).toBeLessThan(5_000);
   });
 
@@ -189,6 +189,36 @@ describe('rooms', () => {
   });
 });
 
+/**
+ * Drive a shared start through the prepare barrier.
+ *
+ * Playback can no longer begin on a single message: the server asks every device
+ * to load the media, waits for READY from each, and only then commits a start
+ * instant. Tests that want playback have to walk that flow, which is the point —
+ * a test that skipped it would not be exercising the real path.
+ *
+ * Returns the member's COMMIT frame.
+ */
+async function startPlayback(
+  host: TestClient,
+  members: TestClient[],
+  item: ReturnType<typeof track>,
+): Promise<Extract<ServerMessage, { type: 'COMMIT' }>> {
+  host.send({ type: 'PLAY_MEDIA', item });
+  const hostPrepare = await host.next('PREPARE');
+  const commits: Promise<Extract<ServerMessage, { type: 'COMMIT' }>>[] = [host.next('COMMIT')];
+  for (const member of members) {
+    const prepare = await member.next('PREPARE');
+    expect(prepare.prepareId, 'every device is asked about the same start').toBe(hostPrepare.prepareId);
+    commits.push(member.next('COMMIT'));
+    member.send({ type: 'READY', prepareId: prepare.prepareId });
+  }
+  host.send({ type: 'READY', prepareId: hostPrepare.prepareId });
+  const [first] = await Promise.all(commits);
+  if (!first) throw new Error('no device received a COMMIT');
+  return first;
+}
+
 describe('synchronised playback', () => {
   it('broadcasts sync frames to members and echoes them to the host for timekeeping', async () => {
     const { url } = await boot();
@@ -199,15 +229,18 @@ describe('synchronised playback', () => {
     await guest.next('ROOM_STATE');
     await host.next('PEER_LIST');
 
-    host.send({ type: 'PLAY_MEDIA', item: track('t1') });
-    const frame = await guest.next('SYNC');
-    expect(frame.frame).toMatchObject({ itemId: 't1', playing: true, cause: 'track' });
-    expect(frame.frame.serverTime).toBeGreaterThan(0);
+    const commit = await startPlayback(host, [guest], track('t1'));
+    expect(commit.frame).toMatchObject({ itemId: 't1', playing: true, cause: 'play' });
+    expect(commit.frame.serverTime).toBeGreaterThan(0);
+    // The scheduled instant is strictly after the frame that announces it, so a
+    // device reading the frame still has time to schedule the start.
+    expect(commit.frame.playAtServerTime).toBeGreaterThan(commit.frame.serverTime);
 
-    // The host receives its own frame: it uses `serverTime` as the authoritative
-    // anchor so its local player is corrected the same way members are.
+    // The host receives its own COMMIT too — startPlayback waited on host.next
+    // ('COMMIT'), so a commit here is proof it arrived. It starts from the same
+    // scheduled instant rather than from its own button press.
     const hostMessages = await host.drain();
-    expect(hostMessages.map((m) => m.type)).toContain('SYNC');
+    expect(hostMessages.map((m) => m.type)).not.toContain('ERROR');
   });
 
   it('propagates pause and seek as anchored frames', async () => {
@@ -219,8 +252,8 @@ describe('synchronised playback', () => {
     await guest.next('ROOM_STATE');
     await host.next('PEER_LIST');
 
-    host.send({ type: 'PLAY_MEDIA', item: track('t1') });
-    await guest.next('SYNC');
+    await startPlayback(host, [guest], track('t1'));
+    await guest.drain();
     host.send({ type: 'CONTROL', action: 'pause' });
     const paused = await guest.next('SYNC');
     expect(paused.frame.playing).toBe(false);
@@ -250,11 +283,16 @@ describe('synchronised playback', () => {
     await guest.next('WELCOME');
     guest.send({ type: 'JOIN_ROOM', code, name: 'Bo' });
     await guest.next('ROOM_STATE');
-    host.send({ type: 'PLAY_MEDIA', item: track('t1') });
+    await startPlayback(host, [guest], track('t1'));
     await guest.drain();
     guest.send({ type: 'RESYNC' });
     const frame = await guest.next('SYNC');
     expect(frame.frame.itemId).toBe('t1');
+    // A resync after the start announces the position the room is actually at,
+    // which is what lets a late or reconnecting device catch up instead of
+    // replaying from zero.
+    expect(frame.frame.positionMs).toBeGreaterThanOrEqual(0);
+    expect(frame.frame.serverTime).toBeGreaterThan(0);
   });
 });
 
@@ -330,7 +368,15 @@ describe('host migration and teardown', () => {
     expect(promoted.you.role).toBe('host');
     expect(promoted.you.hostToken).toBeTruthy();
 
+    // The promoted host can drive playback. With one device in the room the
+    // barrier is satisfied by that device alone: read its own PREPARE, answer
+    // READY, and the commit follows.
     guest.send({ type: 'PLAY_MEDIA', item: track('after') });
+    const prepare = await guest.next('PREPARE');
+    expect(prepare.expect).toBe(1);
+    guest.send({ type: 'READY', prepareId: prepare.prepareId });
+    const commit = await guest.next('COMMIT');
+    expect(commit.frame.itemId).toBe('after');
     expect((await guest.next('NOW_PLAYING')).nowPlaying?.item.id).toBe('after');
   });
 
@@ -390,6 +436,6 @@ describe('rate limiting', () => {
     // important guarantee is that the process and other rooms survive.
     expect(server.registry.count).toBe(0);
     const second = await connect(url);
-    expect((await second.next('WELCOME')).protocol).toBe(2);
+    expect((await second.next('WELCOME')).protocol).toBe(3);
   });
 });

@@ -22,11 +22,12 @@ import {
   normaliseRoomCode,
   parseClientMessage,
   type ErrorCode,
+  type MediaItem,
   type Peer,
   type ServerMessage,
 } from '../shared/protocol.ts';
 import { RoomRegistry } from './registry.ts';
-import { stripControlCharacters } from './room.ts';
+import { Room, stripControlCharacters } from './room.ts';
 import { createDb, type Db } from './db.ts';
 import { createRepos, type Repos } from './repo.ts';
 import { AuthService } from './auth.ts';
@@ -411,6 +412,60 @@ export function createSyncServer(options: SyncServerOptions = {}): SyncServer {
     if (peers) broadcast(roomCode, { type: 'PEER_LIST', peers });
   };
 
+  /* ------------------------------------------- scheduled start (transport) */
+
+  /**
+   * Broadcast the prepare barrier and arm its deadline.
+   *
+   * The deadline is enforced by a timer rather than only by the caller, because
+   * the room must not hang if the last device never answers: a member with a
+   * dead player, a device that slept mid-load, or one that simply lied. When it
+   * fires, the room starts with whoever is ready and the straggler catches up.
+   */
+  const openBarrier = (
+    roomCode: string,
+    opened: { prepareId: string; expect: number; deadline: number; item: MediaItem; positionMs: number },
+  ): void => {
+    broadcast(roomCode, {
+      type: 'PREPARE',
+      prepareId: opened.prepareId,
+      item: opened.item,
+      positionMs: opened.positionMs,
+      expect: opened.expect,
+      deadlineServerTime: opened.deadline,
+    });
+    const room = registry.get(roomCode);
+    if (!room) return;
+    const wait = Math.max(0, opened.deadline - now());
+    const timer = setTimeout(() => {
+      const live = registry.get(roomCode);
+      if (!live) return;
+      const open = live.openPrepare;
+      // Only commit if this is still the barrier we armed. A newer start request
+      // replaces the pending barrier; committing then would start the old one.
+      if (!open || open.prepareId !== opened.prepareId) return;
+      commitBarrier(live, roomCode);
+    }, wait);
+    timer.unref?.();
+  };
+
+  /**
+   * Close the barrier, commit a scheduled start, and tell everyone.
+   *
+   * The COMMIT goes to every member including the host, by design: the host's
+   * own player must start from the same scheduled instant as everyone else's,
+   * not from its button press.
+   */
+  const commitBarrier = (room: Room, roomCode: string): void => {
+    const result = room.commit();
+    if (!result.ok) return;
+    const snapshot = room.snapshot();
+    broadcast(roomCode, { type: 'NOW_PLAYING', nowPlaying: snapshot.nowPlaying });
+    broadcast(roomCode, { type: 'QUEUE_UPDATED', queue: snapshot.queue });
+    broadcast(roomCode, { type: 'COMMIT', frame: result.value.frame });
+    broadcast(roomCode, { type: 'SYNC', frame: result.value.frame });
+  };
+
   /* ------------------------------------------------------------- handlers */
 
   function handle(client: Client, message: ReturnType<typeof parseClientMessage> & {}): void {
@@ -478,21 +533,19 @@ export function createSyncServer(options: SyncServerOptions = {}): SyncServer {
 
       case 'PLAY_MEDIA': {
         if (!room) return error(client, 'not_in_room');
-        const result = room.play(message.item, client.id, client.hostToken);
-        if (!result.ok) return error(client, result.code);
-        broadcast(room.code, { type: 'NOW_PLAYING', nowPlaying: room.snapshot().nowPlaying });
-        broadcast(room.code, { type: 'SYNC', frame: result.value });
-        broadcast(room.code, { type: 'QUEUE_UPDATED', queue: room.snapshot().queue });
+        const opened = room.prepare(message.item, 0, client.id, client.hostToken, 'play');
+        if (!opened.ok) return error(client, opened.code);
+        openBarrier(room.code, opened.value);
         return;
       }
 
       case 'PLAY_QUEUE_ITEM': {
         if (!room) return error(client, 'not_in_room');
-        const result = room.playFromQueue(message.itemId, client.id, client.hostToken);
-        if (!result.ok) return error(client, result.code);
-        broadcast(room.code, { type: 'NOW_PLAYING', nowPlaying: room.snapshot().nowPlaying });
-        broadcast(room.code, { type: 'SYNC', frame: result.value });
-        broadcast(room.code, { type: 'QUEUE_UPDATED', queue: room.snapshot().queue });
+        const item = room.snapshot().queue.find((q) => q.id === message.itemId);
+        if (!item) return error(client, 'invalid_payload');
+        const opened = room.prepare(item, 0, client.id, client.hostToken, 'track');
+        if (!opened.ok) return error(client, opened.code);
+        openBarrier(room.code, opened.value);
         return;
       }
 
@@ -509,7 +562,28 @@ export function createSyncServer(options: SyncServerOptions = {}): SyncServer {
           if (result.value) broadcast(room.code, { type: 'SYNC', frame: result.value });
           return;
         }
-        const result = room.setPlaying(message.action === 'play', client.id, client.hostToken);
+        if (message.action === 'play') {
+          // Authority is checked before state. Answering "invalid_payload" to a
+          // non-host would leak whether anything is playing, and the test above
+          // (and any client) is right to expect not_host first.
+          if (!room.isHost(client.id)) return error(client, 'not_host');
+          // Resume is a shared start: the members that were paused must begin at
+          // the same instant or they will be out of step for the rest of the
+          // track. Re-running the barrier costs one round trip and buys that.
+          const playing = room.snapshot().nowPlaying;
+          if (!playing) return error(client, 'invalid_payload');
+          const opened = room.prepare(
+            playing.item,
+            playing.positionMs,
+            client.id,
+            client.hostToken,
+            'play',
+          );
+          if (!opened.ok) return error(client, opened.code);
+          openBarrier(room.code, opened.value);
+          return;
+        }
+        const result = room.setPlaying(false, client.id, client.hostToken);
         if (!result.ok) return error(client, result.code);
         broadcast(room.code, { type: 'NOW_PLAYING', nowPlaying: room.snapshot().nowPlaying });
         broadcast(room.code, { type: 'SYNC', frame: result.value });
@@ -518,10 +592,50 @@ export function createSyncServer(options: SyncServerOptions = {}): SyncServer {
 
       case 'SEEK': {
         if (!room) return error(client, 'not_in_room');
+        // Stale-command rejection. The slider sends one seek on release; if the
+        // room advanced between the drag starting and the release, that seek was
+        // aimed at a timeline nobody is on any more and applying it would yank
+        // every device backwards.
+        const snapshot = room.snapshot();
+        const currentSeq = snapshot.nowPlaying?.seq ?? 0;
+        if (typeof message.againstSeq === 'number' && message.againstSeq !== currentSeq) {
+          send(client.socket, {
+            type: 'ERROR',
+            code: 'invalid_payload',
+            message: 'stale_seek',
+          });
+          return;
+        }
         const result = room.seek(message.positionMs, client.id, client.hostToken);
         if (!result.ok) return error(client, result.code);
         broadcast(room.code, { type: 'NOW_PLAYING', nowPlaying: room.snapshot().nowPlaying });
         broadcast(room.code, { type: 'SYNC', frame: result.value });
+        return;
+      }
+
+      case 'READY': {
+        if (!room) return error(client, 'not_in_room');
+        const result = room.markReady(message.prepareId, client.id, message.capabilities);
+        if (!result.ok) return error(client, result.code);
+        broadcast(room.code, {
+          type: 'READY_PROGRESS',
+          prepareId: message.prepareId,
+          ready: result.value.ready,
+          expect: result.value.expect,
+        });
+        if (result.value.committed) commitBarrier(room, room.code);
+        return;
+      }
+
+      case 'BUFFERING': {
+        if (!room) return error(client, 'not_in_room');
+        room.setBuffering(client.id, message.buffering);
+        broadcast(room.code, {
+          type: 'BUFFER_STATE',
+          peerId: client.id,
+          buffering: message.buffering,
+          phase: room.phase(),
+        });
         return;
       }
 

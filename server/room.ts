@@ -5,17 +5,20 @@
 
 import {
   LIMITS,
+  PREPARE,
   isValidName,
   isSafeText,
   type ChatMessage,
   type ErrorCode,
   type MediaItem,
   type Peer,
+  type PlayerCapabilities,
+  type RoomPhase,
   type RoomSnapshot,
   type SyncFrame,
   type NowPlaying,
 } from '../shared/protocol.ts';
-import { clamp, positionAt } from '../shared/sync.ts';
+import { clamp, positionAt, scheduleLead } from '../shared/sync.ts';
 
 export interface RoomDeps {
   now: () => number;
@@ -44,6 +47,27 @@ export interface LeaveOutcome {
   migrated: { peerId: string; hostToken: string } | null;
 }
 
+/**
+ * A prepare/ready/commit barrier in flight.
+ *
+ * The barrier is what turns "everyone start now" into "everyone start at the
+ * same instant". The host's request opens it, each device answers READY once its
+ * player has actually loaded the media, and only then does the room pick a
+ * start time far enough in the future for the slowest device to receive it.
+ */
+interface PendingPrepare {
+  prepareId: string;
+  item: MediaItem;
+  positionMs: number;
+  /** Members that have answered READY. */
+  ready: Set<string>;
+  /** Members the barrier was opened for; late joiners are not added. */
+  expect: number;
+  openedAt: number;
+  deadline: number;
+  cause: SyncFrame['cause'];
+}
+
 export class Room {
   readonly code: string;
   hostId: string;
@@ -56,6 +80,16 @@ export class Room {
   private messages: ChatMessage[] = [];
   private nowPlaying: NowPlaying | null = null;
   private seq = 0;
+  /**
+   * An in-flight prepare barrier, or null. At most one exists: a second start
+   * request while one is open replaces it, so a host tapping twice cannot leave
+   * two barriers racing to commit.
+   */
+  private pending: PendingPrepare | null = null;
+  /** Members whose player is currently stalled, by peer id. Drives the phase. */
+  private readonly buffering = new Set<string>();
+  /** Capabilities each member last advertised, by peer id. */
+  private readonly capabilities = new Map<string, PlayerCapabilities>();
   private lastActivity: number;
   private readonly chatCounter = { n: 0 };
 
@@ -262,6 +296,183 @@ export class Room {
     };
     this.touch();
     return ok(this.frame(playing ? 'play' : 'pause')!);
+  }
+
+  /* ------------------------------------------- scheduled start (prepare) */
+
+  /**
+   * Open a prepare barrier for `item`.
+   *
+   * Nothing is committed here. `nowPlaying` is left alone until every member
+   * has reported ready (or the deadline passes), so devices that are still on
+   * the old track keep receiving frames for it and a failed start never
+   * strands the room in a half-changed state.
+   */
+  prepare(
+    item: MediaItem,
+    positionMs: number,
+    peerId: string,
+    token: string | null,
+    cause: SyncFrame['cause'] = 'play',
+    prepareId?: string,
+  ): Result<{ prepareId: string; expect: number; deadline: number; item: MediaItem; positionMs: number }> {
+    const auth = this.assertHost(peerId, token);
+    if (!auth.ok) return auth;
+    const now = this.deps.now();
+    const pending: PendingPrepare = {
+      prepareId: prepareId ?? this.deps.id?.() ?? `${now.toString(36)}-${this.seq + 1}`,
+      item,
+      positionMs: Math.max(0, positionMs),
+      ready: new Set(),
+      expect: this.peers.size,
+      openedAt: now,
+      deadline: now + PREPARE.readyTimeoutMs,
+      cause,
+    };
+    this.pending = pending;
+    this.touch();
+    return ok({
+      prepareId: pending.prepareId,
+      expect: pending.expect,
+      deadline: pending.deadline,
+      item: pending.item,
+      positionMs: pending.positionMs,
+    });
+  }
+
+  /**
+   * A member's player has the media loaded.
+   *
+   * `prepareId` is checked against the open barrier so a READY arriving for a
+   * superseded start cannot advance the current one — otherwise a slow device
+   * answering an old request would help commit a start it never loaded.
+   */
+  markReady(
+    prepareId: string,
+    peerId: string,
+    capabilities?: PlayerCapabilities,
+  ): Result<{ ready: number; expect: number; committed: boolean }> {
+    if (!this.peers.has(peerId)) return fail('not_in_room');
+    if (!this.pending || this.pending.prepareId !== prepareId) return fail('invalid_payload');
+    if (capabilities) this.capabilities.set(peerId, capabilities);
+    this.pending.ready.add(peerId);
+    this.touch();
+    return ok({
+      ready: this.pending.ready.size,
+      expect: this.pending.expect,
+      committed: this.pending.ready.size >= this.pending.expect,
+    });
+  }
+
+  /**
+   * Commit the open barrier, scheduling the start in the future.
+   *
+   * The lead is derived from the slowest device in the room, so the device that
+   * needs longest to receive the commit still has time to schedule. Callers
+   * broadcast the returned frame as COMMIT to everyone including the host: the
+   * host is not special here, it starts from the same instruction.
+   */
+  commit(peerId?: string): Result<{ frame: SyncFrame; prepare: PendingPrepare }> {
+    if (!this.pending) return fail('invalid_payload');
+    if (peerId !== undefined && !this.peers.has(peerId)) return fail('not_in_room');
+    const pending = this.pending;
+    const now = this.deps.now();
+    const lead = scheduleLead(this.maxRtt());
+    const playAt = now + lead;
+
+    if (this.nowPlaying && this.nowPlaying.item.id !== pending.item.id) {
+      this.history.push(this.nowPlaying.item);
+      if (this.history.length > 20) this.history.shift();
+    }
+    this.queue = this.queue.filter((q) => q.id !== pending.item.id);
+    this.seq += 1;
+    this.nowPlaying = {
+      item: pending.item,
+      playing: true,
+      positionMs: pending.positionMs,
+      anchorServerTime: playAt,
+      seq: this.seq,
+    };
+    this.pending = null;
+    this.buffering.clear();
+    this.touch();
+
+    const frame: SyncFrame = {
+      itemId: pending.item.id,
+      playing: true,
+      positionMs: pending.positionMs,
+      serverTime: now,
+      seq: this.seq,
+      cause: pending.cause,
+      playAtServerTime: playAt,
+    };
+    return ok({ frame, prepare: pending });
+  }
+
+  /**
+   * Force the open barrier closed because the deadline passed.
+   *
+   * A room must not hang because one device is slow: the members that did
+   * answer start together and the straggler catches up from the current
+   * position. Returns null when there is nothing to commit.
+   */
+  commitIfExpired(): Result<{ frame: SyncFrame; prepare: PendingPrepare }> | null {
+    if (!this.pending) return null;
+    if (this.deps.now() < this.pending.deadline) return null;
+    return this.commit();
+  }
+
+  /** The open barrier, if any. Read-only view for the transport layer. */
+  get openPrepare(): { prepareId: string; expect: number; deadline: number } | null {
+    return this.pending
+      ? { prepareId: this.pending.prepareId, expect: this.pending.expect, deadline: this.pending.deadline }
+      : null;
+  }
+
+  /**
+   * Highest RTT among connected members.
+   *
+   * The schedule lead uses the slowest device, not the requester: a fast host
+   * on a fast connection scheduling a 350 ms lead would leave a device with
+   * 900 ms RTT starting 550 ms late on every track change.
+   */
+  private maxRtt(): number {
+    let max = 0;
+    for (const peer of this.peers.values()) {
+      if (peer.rttMs > max) max = peer.rttMs;
+    }
+    return max;
+  }
+
+  /** A device's player started or stopped buffering. */
+  setBuffering(peerId: string, buffering: boolean): void {
+    if (!this.peers.has(peerId)) return;
+    if (buffering) this.buffering.add(peerId);
+    else this.buffering.delete(peerId);
+    this.touch();
+  }
+
+  /** How many members are currently stalled. */
+  get bufferingCount(): number {
+    return this.buffering.size;
+  }
+
+  /** Capabilities advertised by a member, or null if it never said. */
+  capabilitiesOf(peerId: string): PlayerCapabilities | null {
+    return this.capabilities.get(peerId) ?? null;
+  }
+
+  /**
+   * Coarse lifecycle for the UI indicator. Derived, never stored, so it cannot
+   * disagree with the state it describes.
+   */
+  phase(): RoomPhase {
+    if (this.pending) return 'preparing';
+    if (!this.nowPlaying) return 'idle';
+    if (!this.nowPlaying.playing) return 'paused';
+    if (this.nowPlaying.anchorServerTime > this.deps.now()) return 'scheduled';
+    if (this.buffering.size > 0) return 'stalled';
+    return 'playing';
   }
 
   seek(positionMs: number, peerId: string, token: string | null): Result<SyncFrame> {

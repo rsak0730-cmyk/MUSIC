@@ -102,3 +102,190 @@ export function isNewerFrame(incomingSeq: number, currentSeq: number): boolean {
 export function compensateLatency(positionMs: number, oneWayMs: number): number {
   return positionMs + clamp(oneWayMs, 0, 2000);
 }
+
+/* ============================================================================
+   Scheduled starts, clock sampling, drift measurement
+   ========================================================================== */
+
+/**
+ * A multi-sample clock estimate.
+ *
+ * A single PING/PONG gives one offset with an error bounded by half the RTT,
+ * because the reply's travel time is unknown and only the round trip is
+ * measured. Keeping several samples and preferring the low-RTT ones shrinks
+ * that error: the sample that took 20 ms cannot be wrong by more than ~10 ms.
+ *
+ * Offset convention is the same as `estimateClockOffset`: add it to a local
+ * timestamp to obtain server time.
+ */
+export interface ClockState {
+  offsetMs: number;
+  /** Round trip of the best sample seen; the error bound is roughly half this. */
+  rttMs: number;
+  /** How many samples contributed. */
+  samples: number;
+  /** True once at least one sample has been taken. */
+  calibrated: boolean;
+}
+
+export const UNCALIBRATED_CLOCK: ClockState = {
+  offsetMs: 0,
+  rttMs: 0,
+  samples: 0,
+  calibrated: false,
+};
+
+export interface ClockStats {
+  /** Samples kept for the estimate. Older ones are dropped. */
+  windowSize: number;
+  /** How many of the lowest-RTT samples vote on the offset. */
+  voteCount: number;
+}
+
+export const CLOCK_STATS: ClockStats = { windowSize: 12, voteCount: 5 };
+
+/**
+ * Fold a new sample into a running estimate.
+ *
+ * Rather than keeping only the single best sample, this keeps a window and
+ * takes the median offset of the fastest few. The single-best rule is fragile:
+ * one unusually fast reply with a skewed path can own the estimate for minutes,
+ * and there is no way for it to be outvoted. A median over the fastest samples
+ * both prefers low latency and tolerates a bad sample.
+ */
+export function foldClockSample(
+  previous: ClockState,
+  next: ClockEstimate,
+  history: ClockEstimate[] = [],
+  stats: ClockStats = CLOCK_STATS,
+): { state: ClockState; history: ClockEstimate[] } {
+  const window = [...history, next].slice(-stats.windowSize);
+  const fastest = [...window].sort((a, b) => a.rttMs - b.rttMs).slice(0, Math.max(1, stats.voteCount));
+  const offsets = fastest.map((s) => s.offsetMs).sort((a, b) => a - b);
+  const median = offsets[Math.floor((offsets.length - 1) / 2)] ?? previous.offsetMs;
+  return {
+    state: {
+      offsetMs: median,
+      rttMs: fastest[0]?.rttMs ?? previous.rttMs,
+      samples: window.length,
+      calibrated: true,
+    },
+    history: window,
+  };
+}
+
+/**
+ * Choose the server instant at which every device should start.
+ *
+ * The lead has to be long enough that the slowest device has received the
+ * commit before the instant arrives, otherwise it starts late and immediately
+ * has to catch up. Using the *maximum* measured RTT across the room (not this
+ * client's) is deliberate: a device on a bad connection must not be made to
+ * chase from the first frame. A floor keeps it from being too tight to act on,
+ * and a ceiling stops one pathological client from stalling the room.
+ */
+export function scheduleLead(maxRttMs: number): number {
+  if (!Number.isFinite(maxRttMs) || maxRttMs <= 0) return 600;
+  const lead = maxRttMs + 600;
+  return Math.round(Math.min(3000, Math.max(350, lead)));
+}
+
+/**
+ * Where an item should be at `serverNow`, given a scheduled start.
+ *
+ * Before the start instant the item has not begun, so position is the prepared
+ * `positionMs` (usually 0) and it is *not* playing yet. After it, time accrues
+ * from the start instant, not from when this device happened to receive the
+ * frame — that difference is the whole point of scheduling.
+ */
+export function positionAtScheduled(
+  baseMs: number,
+  playAtServerTime: number,
+  serverNow: number,
+): number {
+  if (!Number.isFinite(playAtServerTime)) return Math.max(0, baseMs);
+  return Math.max(0, baseMs + Math.max(0, serverNow - playAtServerTime));
+}
+
+/** Milliseconds still to wait before the scheduled start; 0 when already due. */
+export function startDelay(localNow: number, playAtLocal: number): number {
+  if (!Number.isFinite(playAtLocal)) return 0;
+  return Math.max(0, playAtLocal - localNow);
+}
+
+/**
+ * True when this device read a commit after its scheduled start.
+ *
+ * A late reader must not play from the beginning: it seeks to the position the
+ * room is already at. "Late" is not an error, it is the normal case for a device
+ * that reconnected or that had a long path.
+ */
+export function missedStart(playAtServerTime: number, serverNow: number, toleranceMs = 80): boolean {
+  if (!Number.isFinite(playAtServerTime)) return false;
+  return serverNow - playAtServerTime > toleranceMs;
+}
+
+/* --------------------------------------------------------------- buffering */
+
+/**
+ * Drift policy that is aware of buffering.
+ *
+ * Seeking a player that is already stalled does nothing useful — it resets the
+ * buffer and makes the stall longer. While buffering, corrections are held; the
+ * only useful action is to wait and then measure again. This is the most common
+ * way naive sync implementations make things worse on a phone.
+ */
+export function driftActionBufferingAware(
+  expectedMs: number,
+  actualMs: number,
+  buffering: boolean,
+  policy: DriftPolicy = DEFAULT_DRIFT_POLICY,
+): DriftAction {
+  if (buffering) return { kind: 'hold' };
+  return driftAction(expectedMs, actualMs, policy);
+}
+
+/* ------------------------------------------------------------- telemetry */
+
+/**
+ * Named, separate measurements. These are deliberately not collapsed into a
+ * single "latency" number: they have different causes and different fixes, and
+ * conflating them is how a sync problem gets misdiagnosed.
+ */
+export interface SyncMetrics {
+  /** Send→receive time of the last command round trip, ms. */
+  commandRttMs: number;
+  /** Difference between this device's start and the scheduled instant, ms. */
+  startOffsetMs: number | null;
+  /** Current |expected − actual| playback drift, ms. */
+  driftMs: number;
+  /** Longest buffering episode observed, ms. */
+  worstBufferMs: number;
+  /** Time from reconnect to the first in-sync measurement, ms. */
+  recoveryMs: number | null;
+}
+
+export const EMPTY_METRICS: SyncMetrics = {
+  commandRttMs: 0,
+  startOffsetMs: null,
+  driftMs: 0,
+  worstBufferMs: 0,
+  recoveryMs: null,
+};
+
+/**
+ * Classify drift for the UI indicator.
+ *
+ * Thresholds are for *reporting*, not for correction: correction uses the
+ * drift policy's own deadband. Telling someone they are "in sync" when they are
+ * 300 ms out would be dishonest, and 300 ms is plainly audible.
+ */
+export type SyncStatus = 'idle' | 'synchronised' | 'slight-drift' | 'resynchronising';
+
+export function syncStatus(driftMs: number, correcting: boolean): SyncStatus {
+  if (correcting) return 'resynchronising';
+  const magnitude = Math.abs(driftMs);
+  if (magnitude <= 150) return 'synchronised';
+  if (magnitude <= 500) return 'slight-drift';
+  return 'resynchronising';
+}
