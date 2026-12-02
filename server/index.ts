@@ -558,14 +558,29 @@ export function createSyncServer(options: SyncServerOptions = {}): SyncServer {
       case 'CONTROL': {
         if (!room) return error(client, 'not_in_room');
         if (message.action === 'next' || message.action === 'previous') {
-          const result =
-            message.action === 'next'
-              ? room.next(client.id, client.hostToken)
-              : room.previous(client.id, client.hostToken);
-          if (!result.ok) return error(client, result.code);
-          broadcast(room.code, { type: 'NOW_PLAYING', nowPlaying: room.snapshot().nowPlaying });
-          broadcast(room.code, { type: 'QUEUE_UPDATED', queue: room.snapshot().queue });
-          if (result.value) broadcast(room.code, { type: 'SYNC', frame: result.value });
+          // Skipping is a media change, so it takes the same barrier as any
+          // other one. The previous implementation advanced nowPlaying and
+          // broadcast a bare SYNC with no playAtServerTime, which meant every
+          // device started the new item whenever the frame happened to arrive —
+          // the very thing the barrier exists to prevent.
+          const skip = room.peekSkip(message.action);
+          if (!skip.item) {
+            // Nothing to skip to. For `next` that is the end of the queue, which
+            // is a stop rather than an error; `previous` with no history is a
+            // no-op the client can simply ignore.
+            if (skip.atEnd) {
+              // Stopping is a state change every device must see, not just a
+              // local decision by the host.
+              const stopped = room.setPlaying(false, client.id, client.hostToken);
+              if (!stopped.ok) return error(client, stopped.code);
+              broadcast(room.code, { type: 'NOW_PLAYING', nowPlaying: room.snapshot().nowPlaying });
+              broadcast(room.code, { type: 'SYNC', frame: stopped.value });
+            }
+            return;
+          }
+          const opened = room.prepare(skip.item, 0, client.id, client.hostToken, 'play');
+          if (!opened.ok) return error(client, opened.code);
+          openBarrier(room.code, opened.value);
           return;
         }
         if (message.action === 'play') {

@@ -489,6 +489,26 @@ export class Room {
     return ok(this.frame('seek')!);
   }
 
+  /**
+   * The item a skip would start, without starting it.
+   *
+   * Skipping now goes through the prepare barrier, so the room needs to know
+   * which item to prepare *before* advancing. Peeking rather than advancing and
+   * reading back keeps the queue untouched if the barrier cannot be opened.
+   */
+  peekSkip(direction: 'next' | 'previous'): { item: MediaItem | null; atEnd: boolean } {
+    if (direction === 'next') {
+      const item = this.queue[0] ?? null;
+      // Nothing queued: a skip is a request to stop at the end of the item.
+      return { item, atEnd: item === null };
+    }
+    // Mirrors previous(): more than 3 s in restarts the current item first.
+    if (this.nowPlaying && this.currentPosition() > 3000) {
+      return { item: this.nowPlaying.item, atEnd: false };
+    }
+    return { item: this.history[this.history.length - 1] ?? null, atEnd: !this.history.length };
+  }
+
   next(peerId: string, token: string | null): Result<SyncFrame | null> {
     const auth = this.assertHost(peerId, token);
     if (!auth.ok) return auth;

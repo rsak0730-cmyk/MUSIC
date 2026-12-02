@@ -49,7 +49,11 @@ function connect(url: string, name: string): Promise<Client> {
     const ws = new WebSocket(url);
     sockets.push(ws);
     const inbox: ServerMessage[] = [];
-    const waiters: Array<{ type: string; resolve: (m: ServerMessage) => void }> = [];
+    const waiters: Array<{
+      type: string;
+      resolve: (m: ServerMessage) => void;
+      reject: (e: Error) => void;
+    }> = [];
     ws.on('message', (raw) => {
       const msg = JSON.parse(raw.toString()) as ServerMessage;
       const idx = waiters.findIndex((w) => w.type === msg.type);
@@ -79,6 +83,10 @@ function connect(url: string, name: string): Promise<Client> {
                 clearTimeout(timer);
                 res(m as never);
               },
+              reject: (e) => {
+                clearTimeout(timer);
+                rej(e);
+              },
             });
           });
         },
@@ -94,6 +102,13 @@ function connect(url: string, name: string): Promise<Client> {
         },
       }),
     );
+    ws.on('close', () => {
+      // Reject outstanding waits so a torn-down test cannot leak a waiter that
+      // the next test's message would resolve against the wrong client.
+      for (const waiter of waiters.splice(0)) {
+        waiter.reject(new Error(`${name}: socket closed while waiting for ${waiter.type}`));
+      }
+    });
     ws.on('error', reject);
   });
 }
@@ -151,7 +166,7 @@ async function startTogether(
   return commits;
 }
 
-afterEach(() => {
+afterEach(async () => {
   for (const socket of sockets.splice(0)) {
     try {
       socket.terminate();
@@ -159,7 +174,11 @@ afterEach(() => {
       /* already gone */
     }
   }
-  for (const server of servers.splice(0)) server.close();
+  // close() is async: it shuts the websocket server, the http server and the
+  // embedded database. Calling it without awaiting lets the next test start
+  // while the previous one's database is still closing, and the failures that
+  // causes look like protocol bugs rather than test-lifetime bugs.
+  for (const server of servers.splice(0)) await server.close();
 });
 
 describe('two and three clients', () => {
@@ -323,3 +342,179 @@ describe('buffering and missed starts', () => {
 function anchor(np: { anchorServerTime: number }): number {
   return np.anchorServerTime;
 }
+
+/**
+ * Host transport, end to end through the protocol.
+ *
+ * These exist because "the host presses play" is not one behaviour: play after a
+ * pause is a fresh barrier, pause is immediate, and a media change is a barrier
+ * for a different item. Treating them as one path is how a "resume" ends up
+ * restarting the track for everyone.
+ */
+describe('host transport', () => {
+  it('stops the room immediately on pause, with no barrier', async () => {
+    const url = await boot();
+    const { host, code } = await hostRoom(url);
+    const member = await join(url, code, 'Member');
+    await startTogether(host, [member], track('a'));
+    // The barrier broadcast its own SYNC; drain so the next one read is the
+    // pause, not the start.
+    await member.drain();
+
+    host.send({ type: 'CONTROL', action: 'pause' });
+    const frame = await member.next('SYNC');
+    // Pause is a state change, not a schedule: the position is frozen and there
+    // is no start instant to wait for.
+    expect(frame.frame.playing).toBe(false);
+    expect(frame.frame.playAtServerTime).toBeUndefined();
+  });
+
+  it('resumes through a fresh barrier rather than un-pausing in place', async () => {
+    // A resume is a *start*: devices that drifted while paused must be re-aligned
+    // and everyone must agree on the new instant. Un-pausing locally would
+    // resume each device wherever it happened to be.
+    const url = await boot();
+    const { host, code } = await hostRoom(url);
+    const member = await join(url, code, 'Member');
+    await startTogether(host, [member], track('a'));
+    host.send({ type: 'CONTROL', action: 'pause' });
+    await member.next('SYNC');
+
+    host.send({ type: 'CONTROL', action: 'play' });
+    const prepare = await member.next('PREPARE');
+    const hostPrepare = await host.next('PREPARE');
+    expect(prepare.prepareId).toBe(hostPrepare.prepareId);
+    expect(prepare.item.id).toBe('a');
+
+    const memberCommit = member.next('COMMIT');
+    const hostCommit = host.next('COMMIT');
+    host.send({ type: 'READY', prepareId: hostPrepare.prepareId });
+    member.send({ type: 'READY', prepareId: prepare.prepareId });
+    const [hostFrame, memberFrame] = await Promise.all([hostCommit, memberCommit]);
+    expect(memberFrame.frame.playAtServerTime).toBe(hostFrame.frame.playAtServerTime);
+    expect(memberFrame.frame.seq).toBe(hostFrame.frame.seq);
+  });
+
+  it('gives every device the same frame for a media change', async () => {
+    const url = await boot();
+    const { host, code } = await hostRoom(url);
+    const member = await join(url, code, 'Member');
+    await startTogether(host, [member], track('a'));
+
+    const commits = await startTogether(host, [member], track('b'));
+    const [first, second] = commits;
+    if (!first || !second) throw new Error('a device missed the commit');
+    expect(first.frame.itemId).toBe('b');
+    expect(second.frame.itemId).toBe('b');
+    expect(first.frame.playAtServerTime).toBe(second.frame.playAtServerTime);
+    // A new item starts at the top, not wherever the old one had reached.
+    expect(first.frame.positionMs).toBe(0);
+  });
+
+  it('advances to the next queued item for the whole room', async () => {
+    const url = await boot();
+    const { host, code } = await hostRoom(url);
+    const member = await join(url, code, 'Member');
+    await startTogether(host, [member], track('a'));
+
+    // Queue 'b', then skip to it.
+    host.send({ type: 'QUEUE_ADD', item: track('b') });
+    // Adding to the queue answers with the queue, not the whole room.
+    await host.next('QUEUE_UPDATED');
+    host.send({ type: 'CONTROL', action: 'next' });
+
+    const prepare = await member.next('PREPARE');
+    const hostPrepare = await host.next('PREPARE');
+    expect(prepare.item.id).toBe('b');
+    const memberCommit = member.next('COMMIT');
+    const hostCommit = host.next('COMMIT');
+    host.send({ type: 'READY', prepareId: hostPrepare.prepareId });
+    member.send({ type: 'READY', prepareId: prepare.prepareId });
+    const [hf, mf] = await Promise.all([hostCommit, memberCommit]);
+    expect(mf.frame.playAtServerTime).toBe(hf.frame.playAtServerTime);
+  });
+
+  it('ignores transport from a member', async () => {
+    // Authority is checked before state, and a member pressing play must not
+    // open a barrier for everyone.
+    const url = await boot();
+    const { host, code } = await hostRoom(url);
+    const member = await join(url, code, 'Member');
+    await startTogether(host, [member], track('a'));
+
+    member.send({ type: 'CONTROL', action: 'pause' });
+    const error = await member.next('ERROR');
+    expect(error.code).toBe('not_host');
+    // The room is still playing.
+    host.send({ type: 'RESYNC' });
+    const state = await host.next('ROOM_STATE');
+    expect(state.room.nowPlaying?.playing).toBe(true);
+  });
+});
+
+describe('skipping', () => {
+  it('stops at the end of the queue rather than starting nothing', async () => {
+    // `next` with an empty queue used to leave a playing room with no item to
+    // play. It must become a stop.
+    const url = await boot();
+    const { host, code } = await hostRoom(url);
+    const member = await join(url, code, 'Member');
+    await startTogether(host, [member], track('a'));
+    await member.drain();
+
+    host.send({ type: 'CONTROL', action: 'next' });
+    const frame = await member.next('SYNC');
+    expect(frame.frame.playing).toBe(false);
+  });
+
+  it('goes back to the previous item through the barrier', async () => {
+    const url = await boot();
+    const { host, code } = await hostRoom(url);
+    const member = await join(url, code, 'Member');
+    await startTogether(host, [member], track('a'));
+    // A second item, so history has something to go back to.
+    await startTogether(host, [member], track('b'));
+
+    host.send({ type: 'CONTROL', action: 'previous' });
+    const prepare = await member.next('PREPARE');
+    const hostPrepare = await host.next('PREPARE');
+    expect(prepare.item.id).toBe('a');
+    const hostCommit = host.next('COMMIT');
+    const memberCommit = member.next('COMMIT');
+    host.send({ type: 'READY', prepareId: hostPrepare.prepareId });
+    member.send({ type: 'READY', prepareId: prepare.prepareId });
+    const [hf, mf] = await Promise.all([hostCommit, memberCommit]);
+    expect(mf.frame.playAtServerTime).toBe(hf.frame.playAtServerTime);
+  });
+
+  it('never broadcasts a playing frame without a scheduled start', async () => {
+    // The regression this guards: `next` used to broadcast a bare SYNC, so a
+    // device started the new item when its frame arrived — up to a network
+    // round trip apart from everyone else.
+    const url = await boot();
+    const { host, code } = await hostRoom(url);
+    const member = await join(url, code, 'Member');
+    await startTogether(host, [member], track('a'));
+    host.send({ type: 'QUEUE_ADD', item: track('b') });
+    await host.next('QUEUE_UPDATED');
+    await member.drain();
+
+    host.send({ type: 'CONTROL', action: 'next' });
+    const prepare = await member.next('PREPARE');
+    const hostPrepare = await host.next('PREPARE');
+    const hostCommit = host.next('COMMIT');
+    const memberCommit = member.next('COMMIT');
+    host.send({ type: 'READY', prepareId: hostPrepare.prepareId });
+    member.send({ type: 'READY', prepareId: prepare.prepareId });
+    await Promise.all([hostCommit, memberCommit]);
+
+    for (const message of await member.drain()) {
+      if (message.type !== 'SYNC') continue;
+      if (!message.frame.playing) continue;
+      expect(
+        message.frame.playAtServerTime,
+        'a playing SYNC frame must carry the instant the room agreed on',
+      ).toBeTypeOf('number');
+    }
+  });
+});
