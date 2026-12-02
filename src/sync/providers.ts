@@ -14,6 +14,7 @@
  */
 
 import type { PlayerCapabilities } from '@shared/protocol';
+import { describeLiveWindow, type LiveWindow } from '@shared/live';
 
 /** What a provider reports about itself at any instant. */
 export type ProviderState =
@@ -77,6 +78,16 @@ export interface YouTubeBridge {
   readonly isReady: boolean;
 }
 
+/**
+ * YouTube through the official IFrame API.
+ *
+ * Live timing: the IFrame API exposes `getDuration()`, `getCurrentTime()` and
+ * `getVideoLoadedFraction()`, and nothing about a live edge, a DVR window or
+ * program date time. There is no API to ask "how far behind live am I". The
+ * player will happily show a live stream, but the room cannot align devices to
+ * its edge, so a live YouTube item is treated as un-aligned rather than
+ * silently aligned to a guess. `liveWindow()` returns a null range to say so.
+ */
 export class YouTubeProvider implements ProviderAdapter {
   readonly kind = 'youtube';
   readonly capabilities: PlayerCapabilities = {
@@ -94,6 +105,17 @@ export class YouTubeProvider implements ProviderAdapter {
   private pollTimer: number | null = null;
 
   constructor(private readonly bridge: YouTubeBridge) {}
+
+  /**
+   * Always unavailable.
+   *
+   * Returning a computed window from `getCurrentTime()` would be a guess
+   * dressed as a measurement: the API does not distinguish a live stream's
+   * edge from a VOD duration. A null range is the honest answer.
+   */
+  liveWindow(): LiveWindow {
+    return describeLiveWindow(null, 0);
+  }
 
   async init(): Promise<void> {
     // The controller is created by PlayerView and reports readiness itself.
@@ -227,6 +249,24 @@ export class Html5Provider implements ProviderAdapter {
     on('ended', () => this.transition('ended'));
     on('error', () => this.transition('error'));
     this.transition('ready');
+  }
+
+  /**
+   * The live window, if this element is playing a live stream.
+   *
+   * `seekable` is the only live-timing information an HTML5 media element
+   * exposes. For a live stream its last entry is the edge as this browser sees
+   * it; the first entry is the start of whatever DVR window the stream gave it.
+   * Both are in the element's own timeline, so they are only comparable between
+   * devices after accounting for that (see shared/live.ts).
+   */
+  liveWindow(): LiveWindow {
+    const { seekable } = this.element;
+    const range =
+      seekable.length > 0
+        ? { startMs: seekable.start(0) * 1000, endMs: seekable.end(seekable.length - 1) * 1000 }
+        : null;
+    return describeLiveWindow(range, this.getCurrentTimeMs());
   }
 
   async load(mediaId: string, startMs: number): Promise<void> {
