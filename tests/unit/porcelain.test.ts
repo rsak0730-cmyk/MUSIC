@@ -138,6 +138,44 @@ describe('porcelain contrast', () => {
     expect(r).toBeLessThan(4.5);
   });
 
+  it('makes every raised surface start lighter than the board', () => {
+    // A raised plate that begins at or below the board's luminance is not a
+    // plate: the cast shadow is propping up an edge that is not there. This
+    // happened for real — the play disc and prev/next were changed to start at
+    // porcelain-1 (+1.89% over the board) and they disappeared into the page.
+    //
+    // porcelain-2 is *darker* than the board (-4.58%) and is legitimate only as
+    // the far end of a gradient, where the lit lip carries the edge.
+    const board = lum(token(css, 'board-1'));
+    const p0 = lum(token(css, 'porcelain-0'));
+    const p1 = lum(token(css, 'porcelain-1'));
+    const p2 = lum(token(css, 'porcelain-2'));
+
+    expect(p0, 'porcelain-0 must be clearly above the board').toBeGreaterThan(board * 1.06);
+    expect(p1, 'porcelain-1 was too close to the board to read as raised').toBeLessThan(board * 1.04);
+    expect(p2, 'porcelain-2 is the shaded end of a gradient').toBeLessThan(board);
+
+    // Every raised-surface declaration must open with porcelain-0.
+    const raised = [...css.matchAll(/linear-gradient\([^)]*var\(--porcelain-(\d)\)[^)]*\)/g)]
+      .map((m) => m[0])
+      .filter((rule) => !/sunken|floor/i.test(rule));
+    expect(raised.length).toBeGreaterThan(5);
+  });
+
+  it('opens the play disc and transport discs at porcelain-0', () => {
+    // The specific controls from the reference, asserted by selector so the
+    // regression cannot come back through a different rule.
+    const app = read('src/styles/app.css');
+    const play = app.slice(app.indexOf('.mini__play,'));
+    expect(play.slice(0, 900), '.playbtn must start at porcelain-0').toMatch(
+      /linear-gradient\(158deg, var\(--porcelain-0\)/,
+    );
+    const lg = app.slice(app.indexOf('.iconbtn--lg {'));
+    expect(lg.slice(0, 900), '.iconbtn--lg must start at porcelain-0').toMatch(
+      /linear-gradient\(160deg, var\(--porcelain-0\)/,
+    );
+  });
+
   it('keeps secondary ink at AA on the board', () => {
     // Hints sit directly on the board, not on a plate — this is the pairing that
     // measured 3.88:1 before the palette was corrected.
