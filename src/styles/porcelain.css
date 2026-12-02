@@ -277,3 +277,182 @@
   box-shadow: none;
   border: 0;
 }
+
+/* ============================================================================
+   View surfaces
+
+   The views were built against a dark stage: translucent panels, coloured genre
+   tiles, glass search bars. On a light board each of those becomes a different
+   problem, so they are re-expressed here rather than patched one property at a
+   time in app.css. Content stays unpaneled where the design rule says so —
+   track rows, headings, artwork and editorial copy get no plate.
+
+   Deliberately NOT converted:
+     .tlist / .trow      track lists — content, unpaneled by rule
+     .view__title        headings — content
+     .artwork            artwork — content
+   ========================================================================== */
+
+/* ---- the one big control surface: search ------------------------------- */
+
+.searchbar {
+  background: linear-gradient(160deg, var(--porcelain-0), var(--porcelain-2));
+  box-shadow: var(--porcelain-raised);
+}
+
+.searchbar > svg,
+.searchbar input::placeholder {
+  color: var(--ink-3);
+}
+
+.suggest {
+  background: var(--porcelain-1);
+  box-shadow: var(--porcelain-raised);
+  border: 0;
+}
+
+.suggest__item:hover {
+  background: rgb(67 92 84 / 0.08);
+  color: var(--ink-1);
+}
+
+/* ---- genre tiles: porcelain chips, not neon swatches ------------------- */
+
+.genre {
+  border: 0;
+  background: linear-gradient(152deg, var(--porcelain-0), var(--porcelain-2));
+  box-shadow:
+    7px 8px 18px -6px rgb(74 100 91 / 40%),
+    -6px -6px 14px -6px rgb(255 255 255 / 76%),
+    inset 0 1px 0 rgb(255 255 255 / 84%);
+  color: var(--ink-1);
+  overflow: hidden;
+}
+
+.genre:hover {
+  box-shadow:
+    9px 11px 22px -6px rgb(74 100 91 / 46%),
+    -7px -7px 16px -6px rgb(255 255 255 / 80%),
+    inset 0 1px 0 rgb(255 255 255 / 88%);
+  transform: translateY(-1px);
+}
+
+.genre:active {
+  transform: translateY(1px);
+  box-shadow: var(--porcelain-sunken);
+}
+
+/* The tint that gave each tile its identity is kept, but as a soft wash inside
+   the porcelain rather than a saturated fill. */
+.genre__glow {
+  opacity: 0.28;
+  mix-blend-mode: multiply;
+}
+
+.genre__label { color: var(--ink-1); font-weight: 650; }
+.genre__arrow { color: var(--ink-3); }
+
+/* ---- cards ------------------------------------------------------------ */
+
+.tcard {
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+
+.tcard:hover { transform: translateY(-1px); }
+
+.acard,
+.plcard,
+.resume {
+  background: linear-gradient(160deg, var(--porcelain-0), var(--porcelain-2));
+  box-shadow: var(--porcelain-raised-flat);
+  border: 0;
+  border-radius: var(--r-md);
+}
+
+.acard:hover,
+.plcard:hover,
+.resume:hover {
+  box-shadow:
+    8px 10px 20px -6px rgb(74 100 91 / 44%),
+    -6px -6px 14px -6px rgb(255 255 255 / 80%),
+    inset 0 1px 0 rgb(255 255 255 / 86%);
+}
+
+/* Album art is content and keeps its own corners; the card frames it. */
+.tcard__art,
+.acard__art,
+.plcard__art {
+  box-shadow:
+    3px 4px 10px -3px rgb(74 100 91 / 34%),
+    inset 0 1px 0 rgb(255 255 255 / 26%);
+}
+
+/* ---- room UI ---------------------------------------------------------- */
+
+.roomhead {
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+
+.nowbar {
+  background: linear-gradient(160deg, var(--porcelain-0), var(--porcelain-2));
+  box-shadow: var(--porcelain-raised);
+  border: 0;
+}
+
+.codeinput {
+  background: var(--porcelain-3);
+  box-shadow: var(--porcelain-sunken);
+  border: 0;
+  color: var(--ink-1);
+  letter-spacing: 0.18em;
+  font-weight: 650;
+}
+
+.codeinput::placeholder { color: var(--ink-3); opacity: 1; }
+
+.addrow {
+  background: none;
+  border: 1.5px dashed rgb(74 100 91 / 34%);
+  box-shadow: none;
+  color: var(--ink-3);
+}
+
+.addrow:hover {
+  border-color: rgb(74 100 91 / 56%);
+  color: var(--ink-1);
+  background: rgb(255 255 255 / 22%);
+}
+
+/* ---- tabs and filters ------------------------------------------------- */
+
+.tab,
+.chipbtn {
+  background: var(--porcelain-1);
+  border: 0;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 74%),
+    2px 2px 6px -3px rgb(74 100 91 / 22%);
+  color: var(--ink-2);
+}
+
+.tab[data-active],
+.tab[aria-selected='true'],
+.chipbtn[data-active] {
+  color: var(--ink-1);
+  box-shadow: var(--porcelain-sunken);
+}
+
+.tab__count { color: var(--ink-3); }
+
+/* ---- misc surfaces ---------------------------------------------------- */
+
+.linkbtn {
+  color: var(--ink-2);
+  text-decoration-color: rgb(74 100 91 / 34%);
+}
+
+.linkbtn:hover { color: var(--ink-1); }

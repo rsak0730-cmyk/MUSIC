@@ -629,7 +629,9 @@
   border: 0;
   border-radius: 10px;
   background: transparent;
-  color: var(--text-3);
+  /* ink-2, not ink-3: a 34px glyph on porcelain needs the extra step of contrast
+     to survive the soft light. */
+  color: var(--ink-2);
   cursor: pointer;
   transition: background var(--t-fast), color var(--t-fast), transform var(--t-fast) var(--ease-spring);
 }
@@ -637,7 +639,24 @@
 .iconbtn:active { transform: scale(0.92); }
 .iconbtn:disabled { opacity: 0.3; cursor: default; }
 .iconbtn[data-on] { color: var(--accent); }
-.iconbtn--lg { width: 42px; height: 42px; }
+.iconbtn--lg {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: linear-gradient(160deg, var(--porcelain-1), var(--porcelain-2));
+  color: var(--ink-2);
+  box-shadow:
+    6px 7px 14px -5px rgb(74 100 91 / 44%),
+    -5px -5px 12px -5px rgb(255 255 255 / 78%),
+    inset 0 1px 0 rgb(255 255 255 / 86%);
+}
+.iconbtn--lg:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 3px 3px 7px rgb(74 100 91 / 24%),
+    inset -2px -2px 6px rgb(255 255 255 / 70%);
+}
+.iconbtn--lg[data-on] { color: var(--ink-1); box-shadow: var(--porcelain-sunken); }
 .iconbtn__dot {
   position: absolute;
   margin-top: 22px;
@@ -1106,18 +1125,36 @@
   flex: none;
   border: 0;
   border-radius: 50%;
-  background: oklch(0.97 0.01 260);
+  background: linear-gradient(158deg, var(--porcelain-1), var(--porcelain-2) 68%);
   color: var(--ink-1);
   cursor: pointer;
-  transition: transform var(--t-fast) var(--ease-spring), background var(--t-fast);
-  box-shadow: 0 8px 20px -8px oklch(0 0 0 / 0.8);
+  transition: transform var(--t-fast) var(--ease-spring), box-shadow var(--t-fast);
+  box-shadow:
+    11px 13px 24px -8px rgb(74 100 91 / 52%),
+    3px 4px 8px -2px rgb(64 88 79 / 30%),
+    -8px -8px 18px -8px rgb(255 255 255 / 82%),
+    inset 0 2px 0 rgb(255 255 255 / 88%),
+    inset 0 -2px 0 rgb(116 140 131 / 20%);
 }
 .playbtn { width: 68px; height: 68px; }
+/* Press = driven into the board, exactly like the dock's active well. */
 .playbtn:active,
-.mini__play:active { transform: scale(0.94); }
+.mini__play:active {
+  transform: translateY(2px);
+  box-shadow:
+    inset 5px 5px 12px rgb(74 100 91 / 28%),
+    inset -4px -4px 10px rgb(255 255 255 / 76%);
+}
 .playbtn:hover,
-.mini__play:hover { background: oklch(1 0 0); }
-.playbtn[data-state='loading'] { color: oklch(0.5 0.05 260); }
+.mini__play:hover {
+  box-shadow:
+    13px 15px 28px -8px rgb(74 100 91 / 56%),
+    4px 5px 10px -2px rgb(64 88 79 / 32%),
+    -9px -9px 20px -8px rgb(255 255 255 / 86%),
+    inset 0 2px 0 rgb(255 255 255 / 92%),
+    inset 0 -2px 0 rgb(116 140 131 / 20%);
+}
+.playbtn[data-state='loading'] { color: var(--ink-3); }
 .playbtn__spin,
 .btn__spinner {
   position: absolute;
@@ -1312,6 +1349,12 @@ body[data-player-open='true'] { overflow: hidden; }
   .sidebar {
     position: fixed;
     inset: auto var(--s-3) calc(var(--s-3) + env(safe-area-inset-bottom)) var(--s-3);
+    /* A detached dock cannot be as tall as a docked bar: its plate has its own
+       padding + rim on both sides, so the interior control area is --dock-pad
+       shorter. Clearing 92px here kept ~40px of dead space above the dock on
+       every phone. The value is 62px control + 2*6px padding + 2*12px margin
+       + the gesture bar, measured rather than guessed. */
+    --dock-pad: 6px;
     height: auto;
     top: auto;
     z-index: var(--z-dock);
