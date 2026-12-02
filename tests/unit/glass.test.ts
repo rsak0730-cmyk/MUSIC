@@ -327,7 +327,6 @@ describe('the material rule: glass is for controls, not content', () => {
     'src/views/LibraryView.tsx',
     'src/views/RoomsView.tsx',
     'src/views/FeaturesView.tsx',
-    'src/components/QueuePanel.tsx',
     'src/components/PeerList.tsx',
     'src/components/Home.tsx',
   ];

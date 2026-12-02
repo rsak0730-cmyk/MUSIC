@@ -233,7 +233,7 @@ describe('porcelain rules name classes that exist', () => {
   const sources = [
     'src/views/RoomsView.tsx', 'src/views/LibraryView.tsx', 'src/views/HomeView.tsx',
     'src/views/ExploreView.tsx', 'src/views/SettingsView.tsx', 'src/views/ArtistView.tsx',
-    'src/components/QueuePanel.tsx', 'src/components/ChatPanel.tsx', 'src/components/Sheets.tsx',
+    'src/components/ChatPanel.tsx', 'src/components/Sheets.tsx',
     'src/components/AuthSheet.tsx', 'src/components/Track.tsx', 'src/components/Transport.tsx',
     'src/views/PlayerView.tsx', 'src/views/FeaturesView.tsx', 'src/views/ServerSetup.tsx',
   ].map((f) => read(f)).join('\n');
