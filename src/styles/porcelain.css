@@ -421,7 +421,9 @@
   font-weight: 650;
 }
 
-.codeinput::placeholder { color: var(--ink-3); opacity: 1; }
+/* On the sunken floor, not the plain surface: ink-3 measures 4.22:1 there.
+   Placeholder text is still text, so it gets ink-2 (5.25:1). */
+.codeinput::placeholder { color: var(--ink-2); opacity: 1; }
 
 .addrow {
   background: none;
@@ -514,7 +516,8 @@
 }
 
 .chat__input::placeholder {
-  color: var(--ink-3);
+  /* Also on the floor — see .codeinput::placeholder. */
+  color: var(--ink-2);
   opacity: 1;
 }
 

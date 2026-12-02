@@ -121,6 +121,23 @@ describe('porcelain contrast', () => {
     expect(css).toMatch(/porcelain-3[^\n]*sunken \*floor\*/i);
   });
 
+  it('puts no ink-3 text on the sunken floor', () => {
+    // This was a real slip during the view pass: placeholders for the room code
+    // and chat input were set to ink-3, but both sit on the floor, where ink-3
+    // is 4.22:1. Placeholder text is still text. Any rule that is both on a
+    // floor-backed selector and asks for ink-3 is a defect, whatever it styles.
+    const floorSelectors = ['.codeinput::placeholder', '.chat__input::placeholder'];
+    for (const sel of floorSelectors) {
+      const rule = css.slice(css.indexOf(sel));
+      const body = rule.slice(0, rule.indexOf('}'));
+      expect(body, `${sel} is on the floor`).not.toMatch(/var\(--ink-3\)/);
+      expect(body, `${sel} should be readable`).toMatch(/var\(--ink-2\)/);
+    }
+    // And the number it is being protected against.
+    const r = ratio(token(css, 'ink-3'), token(css, 'porcelain-3'));
+    expect(r).toBeLessThan(4.5);
+  });
+
   it('keeps secondary ink at AA on the board', () => {
     // Hints sit directly on the board, not on a plate — this is the pairing that
     // measured 3.88:1 before the palette was corrected.
