@@ -60,6 +60,12 @@ class FakeProvider implements ProviderAdapter {
     };
   }
 
+  /** Simulate the adapter reporting a state the engine must react to. */
+  emitState(state: ProviderState): void {
+    this.state = state;
+    for (const l of this.listeners) l(state);
+  }
+
   async init(): Promise<void> {}
   async load(): Promise<void> {
     this.state = 'ready';
@@ -148,6 +154,24 @@ function engineWith(provider: FakeProvider, clock: { now: number }, opts: Record
   return { engine, metrics, statuses };
 }
 
+function playingEngine(skewMs = 0) {
+  const clock = { now: 0 };
+  const provider = new FakeProvider(() => clock.now);
+  const { engine, statuses } = engineWith(provider, clock);
+  // Playback has been running for 5 s: the anchor was 5 s ago in server time
+  // and the local clock is now at that instant too. The anchor must be in the
+  // past, otherwise the expected position clamps to zero and every device
+  // looks enormously behind.
+  clock.now = 5_000;
+  const f = frame({ positionMs: 0, serverTime: 0, seq: 3 });
+  engine.setFrame(f);
+  void provider.play();
+  // Set the skewed position *after* play(), because play() re-anchors the
+  // fake provider the way a real player re-anchors on start.
+  provider.setPosition(5_000 + skewMs);
+  return { engine, provider, clock, statuses, frame: f };
+}
+
 describe('scheduled start', () => {
   it('starts every device at the scheduled instant, not on message arrival', () => {
     // Two devices receive the same COMMIT with different delays. Both must
@@ -214,23 +238,6 @@ describe('scheduled start', () => {
 });
 
 describe('drift correction', () => {
-  function playingEngine(skewMs = 0) {
-    const clock = { now: 0 };
-    const provider = new FakeProvider(() => clock.now);
-    const { engine, statuses } = engineWith(provider, clock);
-    // Playback has been running for 5 s: the anchor was 5 s ago in server time
-    // and the local clock is now at that instant too. The anchor must be in the
-    // past, otherwise the expected position clamps to zero and every device
-    // looks enormously behind.
-    clock.now = 5_000;
-    const f = frame({ positionMs: 0, serverTime: 0, seq: 3 });
-    engine.setFrame(f);
-    void provider.play();
-    // Set the skewed position *after* play(), because play() re-anchors the
-    // fake provider the way a real player re-anchors on start.
-    provider.setPosition(5_000 + skewMs);
-    return { engine, provider, clock, statuses, frame: f };
-  }
 
   it('holds inside the deadband and reports synchronised', async () => {
     const { engine, provider, statuses } = playingEngine(60);
@@ -439,5 +446,43 @@ describe('room barrier under adverse conditions', () => {
     const forced = r.commitIfExpired();
     expect(forced?.ok).toBe(true);
     if (forced?.ok) expect(forced.value.frame.playAtServerTime).toBeGreaterThan(clock.now);
+  });
+});
+
+/**
+ * Provider failure.
+ *
+ * A video that cannot be embedded, a network that drops mid-load, a player that
+ * reports an error: these are ordinary. The engine's job is to notice and say
+ * so, rather than keep a phantom "synchronised" state or let the room believe
+ * this device is playing.
+ */
+describe('provider failure', () => {
+  it('turns a provider error state into a message the app can show', async () => {
+    const clock = { now: 0 };
+    const provider = new FakeProvider(() => clock.now);
+    const errors: string[] = [];
+    const { engine } = engineWith(provider, clock, {
+      onProviderError: (m: string) => errors.push(m),
+    });
+    engine.start();
+    // The adapter reports through its state subscription; that is the only
+    // channel a real player has, so it is the one the engine listens on.
+    provider.emitState('error');
+    expect(errors).toHaveLength(1);
+    engine.stop();
+  });
+
+  it('stops claiming to be synchronised once the provider has failed', async () => {
+    const { engine, provider, statuses } = playingEngine(60);
+    // Positive control: a healthy, correctly-positioned provider IS reported as
+    // synchronised. Without this the assertion below would pass on an engine
+    // that never reported synchronised at all.
+    await engine.correct();
+    expect(statuses.at(-1)).toBe('synchronised');
+
+    provider.emitState('error');
+    await engine.correct();
+    expect(statuses.at(-1)).not.toBe('synchronised');
   });
 });

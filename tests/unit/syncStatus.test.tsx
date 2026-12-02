@@ -63,6 +63,12 @@ describe('sync status indicator', () => {
     expect(screen.getByRole('status')).not.toHaveTextContent('ms');
   });
 
+  it('says it cannot play here when the local player failed', () => {
+    // Not "slight drift": there is no timeline to be drifting from.
+    render(<SyncStatus {...base} drift="failed" driftMs={900} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Cannot play here');
+  });
+
   it('says Paused rather than claiming it is synchronised to nothing', () => {
     render(<SyncStatus {...base} phase="paused" />);
     expect(screen.getByRole('status')).toHaveTextContent('Paused');

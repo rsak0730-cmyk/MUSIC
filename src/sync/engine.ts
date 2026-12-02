@@ -243,7 +243,17 @@ export class SyncEngine {
         this.bufferStartedAt = null;
         this.emitMetrics({ worstBufferMs: Math.max(this.metrics.worstBufferMs, Math.round(duration)) });
       }
-      if (state === 'error') this.options.onProviderError?.('The media provider reported an error');
+      if (state === 'error') {
+        this.providerFailed = true;
+        // The status must change now, not at the next poll: until it does the
+        // UI is still telling the user this device is synchronised to a player
+        // that has nothing to play.
+        this.setStatus('failed');
+        this.options.onProviderError?.('The media provider reported an error');
+      } else if (state === 'playing' || state === 'paused') {
+        // A provider that is producing frames again is no longer failed.
+        this.providerFailed = false;
+      }
     });
     this.pollTimer = this.timers.setInterval(() => void this.correct(), this.pollMs);
     void this.provider.init();
@@ -276,9 +286,19 @@ export class SyncEngine {
    * difference between a correction that helps and one that makes a phone worse.
    */
   async correct(): Promise<void> {
+    // Checked before anything else: every early return below would otherwise
+    // leave the last status standing, and "synchronised" is the wrong claim to
+    // leave standing for a player that cannot play.
+    const providerState = this.provider.getState();
+    if (providerState === 'error') this.providerFailed = true;
+    if (this.providerFailed) {
+      this.setStatus('failed');
+      return;
+    }
+
     const frame = this.currentFrame();
     if (!frame || !frame.playing) return;
-    if (this.provider.getState() === 'loading') return;
+    if (providerState === 'loading') return;
 
     const serverNow = this.serverNow();
     const expected = positionAtScheduled(frame.positionMs, frame.serverTime, serverNow);
@@ -300,7 +320,7 @@ export class SyncEngine {
 
     if (decision.kind === 'hold') {
       if (this.provider.capabilities.rate) await this.provider.setRate(1);
-      this.setStatus(syncStatus(expected - actual, false));
+      this.setStatus(syncStatus(expected - actual, false, this.providerFailed));
       this.markRecovered();
       return;
     }
@@ -309,7 +329,7 @@ export class SyncEngine {
       if (this.provider.capabilities.rate) {
         await this.provider.setRate(decision.rate);
       }
-      this.setStatus(syncStatus(expected - actual, true));
+      this.setStatus(syncStatus(expected - actual, true, this.providerFailed));
       return;
     }
 
@@ -366,6 +386,9 @@ export class SyncEngine {
   get currentStatus(): SyncStatus {
     return this.status;
   }
+
+  /** True after the provider reported an error and until it plays again. */
+  private providerFailed = false;
 
   private setStatus(next: SyncStatus): void {
     if (this.status === next) return;

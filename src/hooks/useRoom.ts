@@ -278,7 +278,12 @@ export function useRoom(serverUrl: string | null): RoomApi {
     });
     socketRef.current = socket;
     socket.connect();
+    // Discards the clock window when the device changes network, so the offset
+    // is re-measured on the path that actually exists rather than the one it
+    // was measured on.
+    const unwatch = socket.watchNetwork();
     return () => {
+      unwatch();
       socket.close();
       socketRef.current = null;
     };

@@ -293,9 +293,24 @@ export const EMPTY_METRICS: SyncMetrics = {
  * drift policy's own deadband. Telling someone they are "in sync" when they are
  * 300 ms out would be dishonest, and 300 ms is plainly audible.
  */
-export type SyncStatus = 'idle' | 'synchronised' | 'slight-drift' | 'resynchronising';
+export type SyncStatus =
+  | 'idle'
+  | 'synchronised'
+  | 'slight-drift'
+  | 'resynchronising'
+  /** The local player cannot play: unembeddable video, decode failure, gone. */
+  | 'failed';
 
-export function syncStatus(driftMs: number, correcting: boolean): SyncStatus {
+/**
+ * Classify the local player's position relative to the room.
+ *
+ * `failed` is part of this function rather than something a caller layers on
+ * top, because "synchronised" is a claim about *audio*: a device whose provider
+ * has errored has no audio to be synchronised. Reporting a drift figure for it
+ * would describe a timeline nothing is playing on.
+ */
+export function syncStatus(driftMs: number, correcting: boolean, failed = false): SyncStatus {
+  if (failed) return 'failed';
   if (correcting) return 'resynchronising';
   const magnitude = Math.abs(driftMs);
   if (magnitude <= 150) return 'synchronised';

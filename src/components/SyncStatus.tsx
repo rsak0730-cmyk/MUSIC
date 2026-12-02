@@ -63,6 +63,10 @@ function describe(props: SyncStatusProps): View {
   if (phase === 'idle') return { label: 'Ready', tone: 'idle', icon: 'play' };
 
   switch (drift) {
+    case 'failed':
+      // The local player cannot play at all. This is not a drift problem and
+      // offering a millisecond figure would describe a timeline nothing is on.
+      return { label: 'Cannot play here', tone: 'warn', icon: 'signal' };
     case 'resynchronising':
       return { label: 'Resynchronising', tone: 'warn', icon: 'sparkle' };
     case 'slight-drift':
