@@ -242,14 +242,32 @@ CORS/cookies, a verified-vs-unverified split, troubleshooting, and why Capacitor
 ### The APKs that exist
 
 ```
-android-artifacts/syncbeat-release.apk   5,702,557 B  com.syncbeat.app         3.0.0        not debuggable
-android-artifacts/syncbeat-debug.apk     7,006,676 B  com.syncbeat.app.debug   3.0.0-debug  debuggable
+android-artifacts/syncbeat-release.apk   5,095,556 B  com.syncbeat.app   3.0.0 (30000)  not debuggable
+android-artifacts/syncbeat-debug.apk     6,246,799 B  com.syncbeat.app   3.0.0 (30000)  debuggable
 android-artifacts/BUILD-INFO.txt         commit, timestamp, badging, sha256
 ```
 
-Release sha256 `bf33cad25c69bbe681101ef73e2d038d30d90a10af1873ac1e23f224f4e46a29`,
-which matches `BUILD-INFO.txt`. Both are v2/v3 signed. Release is signed with a
-**throwaway CI key** (`signed with: ci-key`) — installable, not publishable.
+Built from `daf4568` (2026-12-02T04:53:52Z).
+
+```
+sha256  85f53e38dde0a88d26e873fb4d950f65131b46e9aa87b3458af673b6f45787ec  syncbeat-debug.apk
+sha256  a1ce74355fe89c215ebd9ed3f5c18c7f0d25ce4c143fa967fbe35bad27f78ede  syncbeat-release.apk
+```
+
+Both match `BUILD-INFO.txt`. Both carry a real APK Signing Block with the **v2**
+scheme (parsed from the zip, not assumed). Release is signed with a **throwaway
+CI key** (`signed with: ci-key`) — installable, not publishable.
+
+**Both packages are ~600 KB smaller than the previous build**, and the reason is
+worth knowing: `vite.config` had `sourcemap: true` and the Android build copies
+`dist/` wholesale, so every APK was carrying 2.4 MB of `.map` files — the entire
+readable source of the app, inside the download. Source maps are now opt-in
+(`SOURCEMAP=1`). The current packages contain **zero** `.map` entries, checked by
+listing the archive.
+
+Verification of the shipped bundle inside the APK (not of the repo): porcelain
+tokens present, `backdrop-filter: blur` count **0**, and the queue-reorder
+(`QUEUE_MOVE`) code present in `index-*.js`.
 
 Direct link to send to a phone:
 
