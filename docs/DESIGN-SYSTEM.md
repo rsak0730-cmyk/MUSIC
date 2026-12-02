@@ -1,79 +1,153 @@
-# SyncBeat design system — "aurora glass"
+# SyncBeat design system — mint porcelain
 
-## Reference evaluation (what was adopted and why)
+> This document was rewritten after the redesign. The previous version described
+> an "aurora glass" dark theme with three palettes, `oklch` tokens, `backdrop-filter`
+> frost and an SVG displacement bevel. None of that ships any more: there is one
+> palette, the material is opaque porcelain, and the only real glass is the
+> WebGL2 dock. The reference-library evaluation below is kept because those
+> decisions still stand.
 
-| Repository | ★ | Stack / licence | Decision |
-| --- | --- | --- | --- |
-| [archisvaze/liquid-glass](https://github.com/archisvaze/liquid-glass) | 853 | HTML/CSS/JS, **MIT** | **Adopted.** SVG `feDisplacementMap` bevel + `backdrop-filter`. Zero dependencies. Parameters (scale, bevel, map ramp) extracted into `src/components/GlassDefs.tsx` and `glass.css`. |
-| [rdev/liquid-glass-react](https://github.com/rdev/liquid-glass-react) | 6 848 | React 19, MIT | Rejected: React-only, one SVG filter per element. Its elasticity/aberration ideas informed the press-spring tokens. |
-| [dashersw/liquid-glass-js](https://github.com/dashersw/liquid-glass-js) | 1 907 | ES6 + WebGL, MIT | Rejected: needs `html2canvas` page sampling per container. Nested-glass ordering informed our z-index rules. |
-| [naughtyduk/liquidGL](https://github.com/naughtyduk/liquidGL) | 1 124 | WebGPU/WebGL, **NOASSERTION** | Rejected: unclear licence, 260 MB repo, per-frame capture. Its "fluid interaction" (viscosity/radius) inspired the artwork lens and reaction drift. |
-| [ybouane/liquidglass](https://github.com/ybouane/liquidglass) | 683 | TypeScript, **no licence** | Rejected: no licence means no redistribution. Fresnel/specular layering informed our `::before/::after` layers. |
-| Android/iOS/Flutter/RN kits (KYant0, callstack, CYLTabBarController, DnV1eX, sbaiahmed1, sdegenaar) | — | native | Wrong platform. |
-| KVideo, YumaPlayer, LastWave | — | products | Confirmed the "glass over artwork" direction for music UIs. |
+## What the redesign changed, and why
 
-No GPL or unlicensed code is vendored. Only the MIT technique is reproduced.
+The brief was explicit on two points that pull in opposite directions:
+
+1. **The app is porcelain, not glass.** Glass panels were only ever meant for the
+   bottom navigation. Everything else had been given a frosted rectangle, which
+   is why the old build looked like a stack of translucent cards.
+2. **`backdrop-filter: blur()` is not glass.** It was used as the material in
+   ~22 places. On a phone it is expensive, it degrades to a flat tint when the
+   backdrop is uniform, and it cannot refract. It is now used **nowhere** — the
+   test suite asserts a count of zero.
+
+So the material system is split in two, and the split is enforced rather than
+described:
+
+| Surface | Material | Implementation |
+| --- | --- | --- |
+| The board (page background) | flat mint | `--board-1`, one `linear-gradient` |
+| App plates, cards, sheets, controls | **porcelain** | layered gradients + a four-part cast shadow |
+| Recessed controls (rails, troughs, wells, code entry) | **sunken porcelain** | inner shadow + rim pair |
+| Bottom navigation | **liquid glass** | WebGL2 shader, refracting a live backdrop |
 
 ## Tokens
 
-All colours are `oklch` (perceptually uniform, so palettes shift hue without
-contrast cliffs). Defined once in `src/styles/tokens.css`:
+Defined in `src/styles/porcelain.css`, not `tokens.css` — the material owns its
+own scale. Values were derived by measuring the reference, not chosen by eye.
 
-| Token | Value | Used for |
+| Token | Value | Note |
 | --- | --- | --- |
-| `--stage-0/1` | `#05060f` → `#0a0c1d` | the aurora stage base |
-| `--aurora-1…4` | violet 292°, cyan 215°, magenta 330°, teal 190° | the four drifting fields |
-| `--accent` | `oklch(.78 .16 205)` | primary actions, live dots, focus rings |
-| `--accent-ink` | `oklch(.2 .04 250)` | text on accent (contrast ≈ 9:1) |
-| `--text-1/2/3` | .97 / .86 / .72 lightness | body hierarchy; `--text-3` stays ≥ 4.5:1 on glass |
-| `--glass-*` | tint, sheen, edge, blur, sat, bright, refract | the material |
-| `--r-xs…pill` | 8 → 999 px | radii |
-| `--ease-spring` | `cubic-bezier(.34,1.56,.64,1)` | press/release |
-| `--t-fast/med/slow` | 140 / 260 / 520 ms | motion |
+| `--board-0/1/2` | `#c3d2cd` / `#cbd9d5` / `#d7e3de` | the board; `-1` is the canvas |
+| `--porcelain-0` | `#d3e0d9` | **+8%** luminance over the board |
+| `--porcelain-1` | `#cddbd4` | |
+| `--porcelain-2` | `#c6d5ce` | |
+| `--porcelain-3` | `#b8c9c2` | **sunken floor only** |
+| `--ink-1/2/3/4` | `#26332f` / `#3d4c46` / `#4a5a54` / `#7b8c85` | charcoal-green, never black |
+| `--light` / `--light-soft` | white 92% / 62% | one light, above-left |
+| `--shade` / `--shade-soft` | mint-ink 26% / 14% | |
 
-### Palettes
+**Why +8% and not more.** The first attempt put `porcelain-0` 22% above the
+board. On a phone that reads as white paper, not mint ceramic, and the cast
+shadow had to be darkened to compensate until it looked like a smudge. Re-derived
+from the reference: a plate sits ~8% above its board, and the cast needs ~52%
+alpha to produce a shadow the eye reads as an object rather than dirt.
 
-- **aurora** (default) — violet/cyan stage, silver-tint glass.
-- **studio** — warm amber field with a deep coffee stage.
-- **adaptive** — accent and aurora hues derived from artwork (sampled on a 24×24
-  canvas, luminance-lifted so dark covers never produce an illegible accent).
+**The sunken floor never carries text.** `ink-3` on `porcelain-3` measures
+4.22:1 — below AA. That surface exists for rails, troughs and wells, and the test
+suite asserts both the ratio and the rule (`porcelain.test.ts`).
 
-## Material layers
+## The two depths
+
+Both are four-part shadows. A single `box-shadow` cannot produce this: you need
+a tight contact shadow, a wide diffusion, a lit top edge and a shaded bottom edge,
+each with its own geometry.
 
 ```
-┌──────────────────────────────┐
-│ 4  edge rim  (inset + conic) │  always
-│ 3  tint + specular sheen     │  always (pointer-tracked)
-│ 2  refraction bevel (SVG)    │  Chromium only
-│ 1  frost (backdrop-filter)   │  always
-└──────────────────────────────┘
+--porcelain-raised
+  12px 14px 24px -6px  mint-ink / 52%   ← cast, wide
+   4px  5px  9px -1px  mint-ink / 44%   ← cast, tight (contact)
+   1px  2px  3px       mint-ink / 22%   ← contact darkening
+   inset 0 1px 0 white/90%              ← lit lip
+   inset 0 -1px 0 mint-ink/16%          ← shaded foot
+
+--porcelain-sunken
+  44% core inner shadow down-right
+  + white inner lip bottom
+  + a rim pair (top shaded, bottom lit)
 ```
 
-Tiers: `hero` (28 px blur, 32 px radius), `panel` (20 px), `dock` (24 px, pill),
-`chip` (12 px). Glass quality is user-selectable: Full / Lite (10 px, no
-refraction) / Off (opaque). `prefers-reduced-transparency` maps to Lite.
+Press is `translateY(1px)` plus the sunken shadow — the object goes **into** the
+board. It does not change size. Scale-down on press reads as a bubble being
+squeezed; on this material the plate is solid, so it gets driven down.
 
-**Budget:** at most 12 glass surfaces visible; the stage itself never uses
-`backdrop-filter`; `contain: paint` on every `.glass`.
+## Type of controls
+
+| Element | Depth | Notes |
+| --- | --- | --- |
+| Play disc | raised, 68 px, deeper gradient | the largest control in the app |
+| Prev / next | raised, 46 px | smaller objects catch less light, so a narrower gradient |
+| Shuttle / secondary | flat ink, no plate | 34 px glyphs on the board |
+| Search bar | raised, pill | the one big input |
+| Fields, chat, room code | **sunken** | you type *into* a groove, not onto a plate |
+| Segmented / tabs / chips | trough + raised active pill | active reads pressed, not brighter |
+| Switch | sunken track, raised knob | on-state is a deeper mint, not an accent block |
+| Sheets | raised, heaviest cast | must have a boundary against a light board |
+
+## Where the line is
+
+**Content is never panelled.** Track rows, headings, artwork, editorial copy and
+the queue list sit directly on the board. The rule is: a plate means "this is a
+control or a container you can act on", not "this is a grouping of text".
+
+## The dock
+
+The one genuinely glass surface. See `docs/ARCHITECTURE.md` §5 for the renderer.
+
+- Full → WebGL2 refraction at device-pixel resolution.
+- Lite → same shader, reduced DPR, no dispersion.
+- Off / no WebGL2 → **opaque porcelain plate**, with a real cast shadow. It does
+  not blur the page behind it and it does not pretend to refract. It is honest
+  about being solid.
+
+An earlier fallback used `backdrop-filter: blur(10px)` and called the result
+glass. That is the exact technique the brief rejects, and it is gone.
 
 ## Motion
 
 | Interaction | Spec |
 | --- | --- |
-| Press | scale 0.965, `--ease-spring` 140 ms; release overshoots via spring curve |
-| Specular | one delegated `pointermove` → `--mx/--my` on the hovered surface, rAF-throttled |
-| Artwork lens | pointer-locked magnifier, parallax ±12 px, blurred refraction ring |
-| Slider | native range for semantics, custom fill/thumb, `aria-valuetext` |
-| Sheets | spring rise 320 ms, backdrop fade 220 ms, focus trap + Escape |
-| Reactions | 3.6 s float with randomised drift/spin, capped at 20 nodes |
-| Reduced motion | all of the above collapse to instant via `--t-*: 1ms` and `animation: none` |
+| Press | `translateY(1px)` + shadow swap, `--t-fast` |
+| Sheet rise | spring 320 ms, backdrop fade 220 ms, focus trap + Escape |
+| Mini → full player | `motion/react` (`AnimatePresence`, `useReducedMotion`) |
+| Reactions | 3.6 s float, randomised drift, capped at 20 nodes |
+| Reduced motion | collapses to instant via `--t-*: 1ms` and `animation: none` |
+
+`motion/react` is a real dependency (`PlayerView.tsx`). An earlier revision of
+PLAN.md claimed it had been removed; that was wrong and is corrected there.
 
 ## Accessibility contract
 
-- Visible `:focus-visible` ring (2 px accent, 3 px offset) on every control.
-- Dialogs use `role="dialog"`, `aria-modal`, focus trap, focus return, scroll lock.
-- Sliders expose `aria-valuetext` ("1:23 of 3:04"); icons carry labels or are hidden.
-- Body text ≥ 4.5:1; muted text is only used for secondary metadata at ≥ 4.5:1
-  against the glass tint.
-- Motion, transparency and glass quality all respect OS preferences **and**
-  in-app overrides.
+- Body text ≥ 4.5:1 on every surface that can hold it — asserted per token pair,
+  not once.
+- **Placeholder text counts as text.** This was a real defect: the room-code and
+  chat placeholders were `ink-3` on the sunken floor (4.22:1). They are `ink-2`
+  (5.25:1), and a test pins it.
+- Visible `:focus-visible` ring on every control; the ring sits outside the plate
+  so the sunken shadow does not clip it.
+- Dialogs: `role="dialog"`, `aria-modal`, focus trap, focus return, scroll lock.
+- Reorder buttons are real buttons with labels — "Move X up" — not drag-only, so
+  they work with a screen reader and a switch.
+- Motion, transparency and glass quality respect OS preferences **and** in-app
+  overrides.
+
+## Reference evaluation (kept from the previous revision)
+
+| Repository | ★ | Stack / licence | Decision |
+| --- | --- | --- | --- |
+| [archisvaze/liquid-glass](https://github.com/archisvaze/liquid-glass) | 853 | HTML/CSS/JS, **MIT** | Technique studied (bevel + refraction). Its `backdrop-filter` approach was **not** adopted; the renderer is WebGL2. |
+| [rdev/liquid-glass-react](https://github.com/rdev/liquid-glass-react) | 6 848 | React 19, MIT | Rejected: React-only, one SVG filter per element. Informed the press-spring tokens. |
+| [dashersw/liquid-glass-js](https://github.com/dashersw/liquid-glass-js) | 1 907 | ES6 + WebGL, MIT | Rejected: needs `html2canvas` page sampling per container. Nested-glass ordering informed the z-index rules. |
+| [naughtyduk/liquidGL](https://github.com/naughtyduk/liquidGL) | 1 124 | WebGPU/WebGL, **NOASSERTION** | Rejected: unclear licence, per-frame capture. "Fluid interaction" inspired the artwork lens. |
+| [ybouane/liquidglass](https://github.com/ybouane/liquidglass) | 683 | TypeScript, **no licence** | Rejected: no licence means no redistribution. |
+| Native Android/iOS/Flutter kits | — | native | Wrong platform. |
+
+No GPL or unlicensed code is vendored.

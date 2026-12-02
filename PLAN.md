@@ -279,7 +279,7 @@ Answers at the end of this turn unblock Phase 0; the plan above is what I will e
 | 2 Glass material system | ✅ done | `5524877` — 4-layer `.glass` (frost → SVG bevel → specular → edge), tiers, `@supports`, Full/Lite/Off + reduced-transparency, `contain: paint`, one shared filter set. |
 | 3 Home experience | ✅ done | hero, name field, host/join, deep-link `?room=`, recent rooms, live conn chip with RTT, invite sheet with copyable link. |
 | 4 Stage & transport | ✅ done | artwork lens + palette extraction, transport dock, custom slider w/ `aria-valuetext`, keyboard shortcuts, drift telemetry pill, `useAudioSync` engine, MediaSession **not** implemented (see gaps). |
-| 5 Queue, search, peers, chat | ✅ mostly | queue add/remove/play-now, search sheet (keyless link path + keyed search), peer presence with RTT + crown, chat, 6-emoji reactions with float overlay, host migration. Queue **reorder** and kick are protocol-supported but not yet surfaced in the UI. |
+| 5 Queue, search, peers, chat | ✅ done | queue add/**reorder**/remove/play-now, search sheet (keyless link path + keyed search), peer presence with RTT + crown, chat, 6-emoji reactions with float overlay, host migration. Reorder ships as discrete up/down controls rather than drag: inside a scrolling list on a phone a drag gesture is far more likely to be read as a scroll. `QUEUE_MOVE` is clamped server-side and covered by tests. Kick remains protocol-supported, not surfaced. |
 | 6 Settings & personalisation | ✅ done | palette, glass quality, motion, haptics, API key, server URL, reset; toast system; empty states. |
 | 7 PWA / offline / perf | ✅ done | SW v2 (network-first shell, immutable assets, `/api` bypass), manifest v2 (maskable, shortcuts), icons 545 KB → 10 KB, budgets enforced by `build.test.ts` (18.4 KB gz app JS, 10.4 KB gz CSS). |
 | 8 Release | ⏳ pending | commits are on `arena/c8719c38-music`; no PR opened (awaiting your go-ahead). |
@@ -291,12 +291,14 @@ Answers at the end of this turn unblock Phase 0; the plan above is what I will e
    specs are committed and reviewed; see `docs/TESTING.md`.
 2. **MediaSession** (lock-screen controls) — deferred; requires the YouTube iframe's
    media pipeline, which does not expose a trustworthy hook without a second audio path.
-3. **Queue reorder / kick** — server and domain support `QUEUE_MOVE` and role removal;
-   UI wiring is a small follow-up.
+3. **Queue kick** — the domain supports role removal; the rooms UI does not surface
+   it. Queue **reorder** is now implemented (up/down controls, `QUEUE_MOVE`).
 4. **Room persistence** — in-memory by design; a restart clears rooms (documented in SECURITY.md).
-5. ~~`motion` unused~~ — verified with a grep and a bundle scan, then removed from
-   `package.json`; springs are CSS (`--ease-spring`), so the dependency tree now
-   matches what actually ships.
+5. **`motion` is a real dependency and is used** — `src/views/PlayerView.tsx`
+   imports `AnimatePresence`, `motion` and `useReducedMotion` from `motion/react`
+   for the mini→full player morph. An earlier revision of this file claimed it had
+   been removed after a grep found no use; the grep was scoped wrongly. Corrected
+   here rather than quietly deleted. Springs elsewhere are CSS (`--ease-spring`).
 
 ---
 
@@ -397,9 +399,8 @@ the repository keeps the explanations and visitors keep the bytes. App JS is
 3. **Lyrics** — no licensed source is configured, so the endpoint returns 204
    and the player explains why. Deliberate: scraping YouTube is not permitted.
 4. **Rooms are in memory** — a restart closes rooms by design (documented).
-5. **Queue reorder in rooms** — the protocol supports `QUEUE_MOVE`; the rooms
-   UI exposes add/remove/play but not drag-reorder yet. Playlist reorder is
-   fully implemented.
+5. **Queue reorder in rooms** — implemented as up/down buttons per row
+   (`QUEUE_MOVE`). Playlist reorder, which is drag-based, is also implemented.
 6. **No PR opened** — commits are on `arena/c8719c38-music`; opening a PR is
    yours to trigger.
 7. **Glass is verified numerically, not visually** — no GPU or browser exists in
