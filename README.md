@@ -144,6 +144,7 @@ only promise what the source actually permits.
 Full detail: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) ·
 [`docs/DESIGN-SYSTEM.md`](docs/DESIGN-SYSTEM.md) ·
 [`docs/ANDROID.md`](docs/ANDROID.md) ·
+[`docs/HANDOVER.md`](docs/HANDOVER.md) ·
 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) · [`SECURITY.md`](SECURITY.md)
 
 ---
