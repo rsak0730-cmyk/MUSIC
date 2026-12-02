@@ -374,15 +374,21 @@ export function createSyncServer(options: SyncServerOptions = {}): SyncServer {
       handle(client, message);
     });
 
-    socket.on('close', () => {
+    // Order matters. dropFromRoom() promotes a survivor when the departing
+    // client was the host, and it reaches that survivor through this map. Deleting
+    // the departing client first is correct — but deleting it *instead of* the
+    // survivor is not the risk here; the risk is deleting the promoted client,
+    // which cannot happen. Kept as a single call so a double-fire of close and
+    // error cannot leave a half-processed room.
+    let dropped = false;
+    const onGone = (): void => {
+      if (dropped) return;
+      dropped = true;
       clients.delete(client.id);
       dropFromRoom(client, false);
-    });
-
-    socket.on('error', () => {
-      clients.delete(client.id);
-      dropFromRoom(client, false);
-    });
+    };
+    socket.on('close', onGone);
+    socket.on('error', onGone);
   });
 
   function takeToken(client: Client): boolean {
