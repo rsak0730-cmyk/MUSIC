@@ -1,0 +1,54 @@
+# Render blueprint for SyncBeat.
+#
+# One service, not two: the SPA, the REST API and the WebSocket room protocol
+# must share an origin. A separate static host would put the socket on a
+# different origin than the page, which costs a cross-origin socket, an
+# allow-list entry, and a round trip before the room can even start measuring
+# the clock.
+#
+# The WebSocket is the reason this cannot be a serverless deploy: /ws needs a
+# long-lived process, and scheduled starts are timers held in memory.
+
+services:
+  - type: web
+    name: syncbeat
+    runtime: node
+    plan: starter
+    # node server/index.ts serves dist/, /api/* and /ws together. It must not be
+    # a static-only start command, and it must not scale to zero: a room is
+    # in-memory state, so a sleep would end every session.
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: false
+    # No persistent disk: production uses a managed database (below), so the
+    # instance stays disposable. The embedded PGlite database is a development
+    # convenience and must not be the production store.
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        # Set in the dashboard. Render's internal connection string is visible
+        # to the service; it is not a secret that belongs in this file.
+        sync: false
+      - key: YOUTUBE_API_KEY
+        # Server-side only. Never a VITE_* variable: the build scans the shipped
+        # JS for an AIza prefix and fails if one appears there.
+        sync: false
+      - key: ALLOWED_ORIGINS
+        # Only needed if the frontend is ever served from somewhere else. On one
+        # origin the check already passes.
+        sync: false
+      - key: PGSSL
+        value: require
+      - key: NODE_VERSION
+        value: "22"
+
+databases:
+  - name: syncbeat-postgres
+    plan: basic-256mb
+    databaseName: syncbeat
+    user: syncbeat
+    # Destroying this deletes every room, chat message and library entry in it.
+    # It is declared here so the database is versioned with the service rather
+    # than created by hand and forgotten.

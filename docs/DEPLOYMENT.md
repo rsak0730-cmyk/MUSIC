@@ -116,6 +116,34 @@ protocol needs a long-lived process**. Recommended split:
 If you deploy the whole thing on one long-lived host (Railway, Render, Fly, a
 VPS behind Caddy/Nginx), everything lives on one origin: no configuration.
 
+### Render blueprint
+
+`render.yaml` in the repository root declares the service and its database.
+
+| Setting | Value | Why |
+|---|---|---|
+| `buildCommand` | `npm ci && npm run build` | `build` runs the shader stripper, `tsc --noEmit` and `vite build`; a type error fails the deploy rather than shipping. |
+| `startCommand` | `npm start` | `node server/index.ts`, which serves `dist/`, `/api/*` and `/ws` on one origin. |
+| `healthCheckPath` | `/api/health` | Defined in `server/routes.ts`. |
+| `plan` | starter | Must not scale to zero. Rooms, barriers and scheduled starts are in-memory; a sleeping instance ends every session mid-track. |
+| `autoDeploy` | false | A deploy drops every live room. Promote deliberately. |
+
+`DATABASE_URL` and `YOUTUBE_API_KEY` are `sync: false`, meaning Render prompts
+for them in the dashboard. They are not in the file, which is in Git.
+
+**What this does not do:** it does not deploy anything. Creating the service,
+the database, and setting those two variables is an operator action, and a
+production database is not something to create without being asked.
+
+#### WSS
+
+Render terminates TLS at its proxy, so the browser's `wss://` connection arrives
+as plain HTTP on `PORT`. The server upgrades it normally; no extra configuration
+and no certificate handling is needed. The client derives the scheme from
+`location` (see `src/lib/socket.ts`), so an `https://` page opens `wss://`
+automatically. `ALLOWED_ORIGINS` is only needed when the page and the socket are
+on different hosts.
+
 ### Reverse proxy requirements
 
 - Forward `Upgrade` and `Connection` headers to `/ws`.
