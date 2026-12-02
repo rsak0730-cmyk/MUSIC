@@ -90,9 +90,18 @@ widened silently; the shipped JS is scanned for an API key prefix.
 ## 2b. Verified against a running server
 
 `scripts/smoke-live.mjs` drives a real process over a real socket: **24/24**.
-Backend verified separately against the same process — register, session, likes,
-playlists, history all return real data; the SPA shell and its JS assets are
-served (200).
+
+The rest of the app was checked against that same process, not assumed:
+
+| Surface | Result |
+|---|---|
+| `/api/health` | ok, pglite, migrations 0001 and 0002 applied |
+| Register + session | real user returned, cookie session works |
+| Likes / playlists / history | write and read back real rows |
+| `/api/resolve` (paste a link) | resolves a video id with **no** API key, as the search hint claims |
+| `/api/search` without a key | honest `search_not_configured` with a hint, not an empty-looking success |
+| SPA shell + JS assets | 200 |
+| CSP | allows YouTube iframe + API, blocks the rest; `frame-ancestors` configurable |
 
 One environmental failure found and fixed here: the local dev database had
 become unusable ("tuple concurrently updated"), so auth and the whole library
@@ -186,6 +195,21 @@ was verified against a control run where the test is expected to fail.
   (`blocked`, with its watch link) is unchanged and still the primary surface.
 - Per-component bundle attribution was abandoned as unreliable (§ the budget
   comment in `tests/unit/build.test.ts`), so the reported cost is the total.
+
+---
+
+## 6b. Running it
+
+```bash
+npm install
+npm run build          # shader strip, tsc, vite build
+ALLOW_EMBEDDING=1 npm start   # set the flag only to view it inside another page
+# http://localhost:8080 — one process, SPA + REST + WebSocket
+node scripts/smoke-live.mjs   # 24 checks against the running process
+```
+
+Without `YOUTUBE_API_KEY`, search says so and pasting a link still works. That is
+tested, not hoped for.
 
 ---
 
