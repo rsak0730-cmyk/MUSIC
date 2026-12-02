@@ -637,3 +637,55 @@
    up/down in a list. */
 .icon-rot-up { transform: rotate(90deg); }
 .icon-rot-down { transform: rotate(-90deg); }
+
+/* ============================================================================
+   Sync status pill
+
+   Small, unpaneled-adjacent: a shallow groove with ink text so it reads as a
+   status readout rather than another control. Tone is carried by a small dot of
+   colour, not by tinting the whole pill — a coloured pill at this size competes
+   with the transport controls beside it.
+   ========================================================================== */
+
+.sync-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px 3px 7px;
+  border-radius: var(--r-pill);
+  background: var(--porcelain-1);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 70%),
+    1px 1px 3px -2px rgb(74 100 91 / 26%);
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.sync-status[data-tone='ok'] { color: #3f6b58; }
+.sync-status[data-tone='busy'] { color: var(--ink-2); }
+.sync-status[data-tone='warn'] { color: #8a5a2b; }
+.sync-status[data-tone='idle'] { color: var(--ink-3); }
+
+/* A busy state pulses the *icon*, not the text — motion on the label would make
+   it hard to read exactly when someone is trying to read it. */
+.sync-status[data-tone='busy'] > svg {
+  animation: sync-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes sync-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sync-status[data-tone='busy'] > svg { animation: none; }
+}
+
+.sync-status__ms {
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}

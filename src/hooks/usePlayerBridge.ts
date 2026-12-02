@@ -36,6 +36,18 @@ export interface PlayerBridgeApi {
   setVolume: (value: number) => void;
   next: () => void;
   prev: () => void;
+  /**
+   * The live controller, for the sync engine.
+   *
+   * The engine needs to drive the same player the UI does; a second controller
+   * would mean two players competing over one track. Exposed as a ref-in-value
+   * because the controller is created after first paint.
+   */
+  controllerRef: React.RefObject<YouTubeController | null>;
+  /** True while the provider is stalled. */
+  buffering: boolean;
+  /** The video id the local player currently has. */
+  loadedVideoId: string | null;
 }
 
 export function usePlayerBridge(enabled: boolean): PlayerBridgeApi {
@@ -45,6 +57,9 @@ export function usePlayerBridge(enabled: boolean): PlayerBridgeApi {
   const [playerReady, setPlayerReady] = useState(false);
   const [accent, setAccent] = useState<Accent | null>(null);
   const [blocked, setBlocked] = useState<{ reason: string; watchUrl: string } | null>(null);
+  // The store filters 'buffering' out because it flickers in the UI, but the
+  // sync engine needs it: a stalled player must not be seeked.
+  const [buffering, setBuffering] = useState(false);
   const recordedRef = useRef<string | null>(null);
   const track = currentTrack(state);
 
@@ -55,6 +70,7 @@ export function usePlayerBridge(enabled: boolean): PlayerBridgeApi {
     const host = hostRef.current;
     const controller = new YouTubeController(host, {
       onStatus: (status: PlayerStatus) => {
+        setBuffering(status === 'buffering');
         if (status === 'buffering') return;
         dispatch({ type: 'status', status: status === 'idle' ? 'idle' : status });
       },
@@ -179,7 +195,20 @@ export function usePlayerBridge(enabled: boolean): PlayerBridgeApi {
   const next = useCallback(() => dispatch({ type: 'next' }), [dispatch]);
   const prev = useCallback(() => dispatch({ type: 'prev' }), [dispatch]);
 
-  return { hostRef, playerReady, accent, blocked, toggle, seek, setVolume, next, prev };
+  return {
+    hostRef,
+    playerReady,
+    accent,
+    blocked,
+    toggle,
+    seek,
+    setVolume,
+    next,
+    prev,
+    controllerRef,
+    buffering,
+    loadedVideoId: controllerRef.current?.videoId ?? null,
+  };
 }
 
 /** Adds a track to the queue without stealing playback (used by "Play next"). */

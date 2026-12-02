@@ -3,11 +3,14 @@ import type {
   ClientMessage,
   MediaItem,
   Peer,
+  PlayerCapabilities,
+  RoomPhase,
   RoomSnapshot,
   ServerMessage,
   SyncFrame,
 } from '@shared/protocol';
-import type { ClockEstimate } from '@shared/sync';
+import type { ClockEstimate, SyncStatus as DriftStatus } from '@shared/sync';
+import { positionAtScheduled } from '@shared/sync';
 import { socketUrl } from '@/lib/server';
 import { RoomSocket, type ConnectionState } from '@/lib/socket';
 
@@ -24,6 +27,21 @@ export interface Toast {
   message: string;
 }
 
+/** An open prepare barrier, as the client sees it. */
+export interface PrepareState {
+  prepareId: string;
+  item: MediaItem;
+  positionMs: number;
+  expect: number;
+  deadlineServerTime: number;
+}
+
+/** Readiness acknowledgement a device sends once its player has the media. */
+export interface ReadyAck {
+  prepareId: string;
+  capabilities?: PlayerCapabilities;
+}
+
 export interface RoomApi {
   connection: ConnectionState;
   clientId: string | null;
@@ -36,12 +54,43 @@ export interface RoomApi {
   toasts: Toast[];
   send: (message: ClientMessage) => boolean;
   serverNow: () => number;
+  /**
+   * The open prepare barrier, or null. Drives the "Preparing…" indicator and
+   * tells the player layer which prepareId to acknowledge.
+   */
+  prepare: PrepareState | null;
+  /** Progress of the current barrier. */
+  readyProgress: { ready: number; expect: number } | null;
+  /** Room lifecycle as the server sees it, for the status indicator. */
+  phase: RoomPhase;
+  /** True when the connect flow is still establishing a clock estimate. */
+  clockCalibrated: boolean;
+  /** Drift classification from the local player, for the indicator. */
+  driftStatus: DriftStatus;
+  /** Measured drift in ms (positive = local player is behind the room). */
+  driftMs: number;
+  /** Called by the playback layer as it measures drift. */
+  reportDrift: (status: DriftStatus, driftMs: number) => void;
+  /**
+   * Where the room is right now, extrapolated from the authoritative frame.
+   *
+   * Derived from the frame's position and its scheduled start rather than from
+   * the raw `positionMs`, which is only correct at the instant the frame was
+   * issued. A "skip 10 seconds" button that used the raw value would jump
+   * backwards by however long ago the frame arrived.
+   */
+  positionNowMs: number;
   setServerUrl: (url: string | null) => void;
   toast: (message: string, kind?: Toast['kind']) => void;
   dismissToast: (id: string) => void;
 }
 
 const MAX_REACTIONS = 20;
+
+/** Server-clock now, from a clock estimate and the local wall clock. */
+function serverNowEstimate(clock: ClockEstimate): number {
+  return Date.now() + clock.offsetMs;
+}
 
 /**
  * Owns the socket, the room snapshot and the latest sync frame.
@@ -56,6 +105,11 @@ export function useRoom(serverUrl: string | null): RoomApi {
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
   const [frame, setFrame] = useState<SyncFrame | null>(null);
   const [clock, setClock] = useState<ClockEstimate>({ offsetMs: 0, rttMs: 0 });
+  const [prepare, setPrepare] = useState<PrepareState | null>(null);
+  const [readyProgress, setReadyProgress] = useState<{ ready: number; expect: number } | null>(null);
+  const [phase, setPhase] = useState<RoomPhase>('idle');
+  const [driftStatus, setDriftStatus] = useState<DriftStatus>('idle');
+  const [driftMs, setDriftMs] = useState(0);
   const [reactions, setReactions] = useState<ReactionBurst[]>([]);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
@@ -99,6 +153,43 @@ export function useRoom(serverUrl: string | null): RoomApi {
         case 'QUEUE_UPDATED':
           setSnapshot((prev) => (prev ? { ...prev, queue: message.queue } : prev));
           return;
+        case 'PREPARE': {
+          // The server wants this device to load the item and say when it is
+          // ready. The player layer watches this and answers READY; nothing
+          // starts until every device has answered or the deadline passes.
+          setPrepare({
+            prepareId: message.prepareId,
+            item: message.item,
+            positionMs: message.positionMs,
+            expect: message.expect,
+            deadlineServerTime: message.deadlineServerTime,
+          });
+          setReadyProgress({ ready: 0, expect: message.expect });
+          setPhase('preparing');
+          return;
+        }
+
+        case 'READY_PROGRESS': {
+          setReadyProgress((prev) =>
+            prev && prev.expect === message.expect
+              ? { ready: message.ready, expect: message.expect }
+              : { ready: message.ready, expect: message.expect },
+          );
+          return;
+        }
+
+        case 'COMMIT': {
+          setPrepare(null);
+          setReadyProgress(null);
+          setPhase('scheduled');
+          return;
+        }
+
+        case 'BUFFER_STATE': {
+          setPhase(message.phase);
+          return;
+        }
+
         case 'SYNC': {
           const incoming = message.frame;
           // Drop stale frames: serverTime is the anchor, not delivery order.
@@ -213,6 +304,25 @@ export function useRoom(serverUrl: string | null): RoomApi {
 
   const peers = useMemo(() => snapshot?.peers ?? [], [snapshot]);
 
+  // A room with nothing playing and no open barrier is idle even if the last
+  // thing we heard about was a buffer state.
+  const positionNowMs = useMemo(() => {
+    if (!frame) return 0;
+    // A paused frame has no scheduled start: position is simply the frame's.
+    if (frame.playAtServerTime === undefined) return frame.positionMs;
+    return positionAtScheduled(frame.positionMs, frame.playAtServerTime, serverNowEstimate(clock));
+  }, [frame, clock]);
+
+  const effectivePhase: RoomPhase = useMemo(() => {
+    if (prepare) return 'preparing';
+    if (!snapshot?.nowPlaying) return 'idle';
+    if (!snapshot.nowPlaying.playing) return 'paused';
+    if (frame?.playAtServerTime && frame.playAtServerTime > serverNowEstimate(clock)) {
+      return 'scheduled';
+    }
+    return phase === 'stalled' ? 'stalled' : 'playing';
+  }, [prepare, snapshot, frame, phase, clock]);
+
   return {
     connection,
     clientId,
@@ -225,6 +335,17 @@ export function useRoom(serverUrl: string | null): RoomApi {
     toasts,
     send,
     serverNow,
+    prepare,
+    readyProgress,
+    phase: effectivePhase,
+    clockCalibrated: clock.rttMs > 0,
+    driftStatus,
+    driftMs,
+    positionNowMs,
+    reportDrift: (status: DriftStatus, ms: number) => {
+      setDriftStatus(status);
+      setDriftMs(ms);
+    },
     setServerUrl,
     toast: pushToast,
     dismissToast,

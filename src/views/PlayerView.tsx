@@ -11,10 +11,13 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Icon } from '@/components/Icon';
 import { Artwork, formatDuration } from '@/components/Track';
+import { SyncStatus } from '@/components/SyncStatus';
 import { Slider } from '@/components/primitives';
 import { GlassSurface } from '@/glass/GlassSurface';
 import { currentTrack, usePlayer } from '@/store/player';
 import type { PlayerBridgeApi } from '@/hooks/usePlayerBridge';
+import type { RoomPhase } from '@shared/protocol';
+import type { SyncStatus as SyncStatusType } from '@shared/sync';
 import type { PlaylistDto } from '@/lib/api';
 
 export interface PlayerViewProps {
@@ -29,6 +32,19 @@ export interface PlayerViewProps {
   onLike: () => void;
   onOpenRooms: () => void;
   roomPeers: number;
+  /**
+   * Present only when this device is in a room.
+   *
+   * When set, the seek slider no longer moves the local player directly: it
+   * sends one request and waits for the server's broadcast. That is the
+   * difference between "my scrubber moved" and "the room moved".
+   */
+  onSeekRequested?: (positionMs: number) => void;
+  /** True when this device may drive the room; the slider is read-only otherwise. */
+  canControlRoom?: boolean;
+  /** Present only in a room: drives the drift indicator. */
+  sync?: { phase: RoomPhase; connection: 'connecting' | 'open' | 'reconnecting' | 'closed' | 'offline';
+    ready: { ready: number; expect: number } | null; drift: SyncStatusType; driftMs: number; calibrated: boolean };
 }
 
 export function PlayerView(props: PlayerViewProps): React.JSX.Element | null {
@@ -37,6 +53,9 @@ export function PlayerView(props: PlayerViewProps): React.JSX.Element | null {
   const reduce = useReducedMotion();
   const [tab, setTab] = useState<'queue' | 'lyrics'>('queue');
   const [addOpen, setAddOpen] = useState(false);
+  // Local preview position while the seek thumb is held. Reset on release, when
+  // the authoritative position takes over again.
+  const [scrub, setScrub] = useState<number | null>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
 
   // Escape closes; Android hardware Back is handled by the shell (it pops the
@@ -188,15 +207,47 @@ export function PlayerView(props: PlayerViewProps): React.JSX.Element | null {
               <Slider
                 label="Seek"
                 max={Math.max(state.durationMs, 1)}
-                value={progress}
-                onChange={(value) => props.bridge.seek(value)}
+                value={scrub ?? progress}
+                onChange={(value) => {
+                  // While the thumb is down the UI previews only; the player is
+                  // not touched. Jumping the real player on every pointer move
+                  // would produce a burst of seeks and, in a room, a storm of
+                  // requests that the server would rightly reject as stale.
+                  setScrub(value);
+                }}
+                onCommit={(value) => {
+                  setScrub(null);
+                  if (props.onSeekRequested) {
+                    // In a room: one request, answered by the authoritative
+                    // broadcast. The local player moves when the server says so.
+                    props.onSeekRequested(value);
+                    return;
+                  }
+                  props.bridge.seek(value);
+                }}
                 format={(v) => formatDuration(v)}
                 buffered={state.durationMs > 0 ? state.bufferedMs / state.durationMs : 0}
+                disabled={props.canControlRoom === false}
               />
               <div className="player__times">
-                <span>{formatDuration(progress)}</span>
+                <span>{formatDuration(scrub ?? progress)}</span>
                 <span>-{formatDuration(remaining)}</span>
               </div>
+              {props.sync ? (
+                <div className="player__sync">
+                  <SyncStatus
+                    connection={props.sync.connection}
+                    phase={props.sync.phase}
+                    ready={props.sync.ready}
+                    drift={props.sync.drift}
+                    driftMs={props.sync.driftMs}
+                    calibrated={props.sync.calibrated}
+                  />
+                  {props.canControlRoom === false ? (
+                    <span className="player__follower">Following the host</span>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
 
             <div className="player__transport">

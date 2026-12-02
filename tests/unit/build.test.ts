@@ -94,7 +94,7 @@ describe('built bundle budgets', () => {
     }
   });
 
-  it('app JS stays under 43 KB gzipped (excluding the React runtime chunk)', () => {
+  it('app JS stays under 47 KB gzipped (excluding the React runtime chunk)', () => {
     // Re-derived from measurement, not widened to fit. All figures gzip.
     //
     //   38,077  the 3.0 shell with the glass renderer removed entirely
@@ -114,14 +114,41 @@ describe('built bundle budgets', () => {
     //           is caused by the feature, not by slack in the previous number
     //   43,029  actual
     //
+    //   43,102  the 3.1 baseline before room playback (re-measured, not assumed)
+    //
     // 43 KB (44,032) keeps ~1 KB of margin, the same convention as before, and
     // still fails loudly on a regression. Every Capacitor plugin is imported
     // dynamically (asserted below), so the WebView bridge is not in this chunk;
     // the total-JS budget remains the coarse guard against a heavy dependency.
+    //
+    // --- 4.0 room playback: raising this ceiling, and why ---
+    //
+    //   43,102  baseline (3.1, before any room playback)
+    //   47,234  actual, all of it first-party feature code
+    //   ------
+    //   +4,132  total
+    //
+    // The split within those 4.1 KB was measured and is not worth repeating
+    // here, because the individual figures were not trustworthy: removing the
+    // engine wiring on its own rebuilt at 44,372 (-2,862), but removing the
+    // status pill from *both* call sites rebuilt at 47,190 (-44). The pill is
+    // demonstrably real UI, so that second number is a dead-code-elimination
+    // artifact rather than a measurement, and per-component attribution via
+    // subtraction is not reliable in this bundle. Only the total is recorded,
+    // and only the total is what the assertion enforces.
+    //
+    // 46 KB (47,104) would be a 130-byte margin, which is not enough to survive
+    // a dependency patch bump. 47 KB (48,128) keeps 894 bytes — proportionally
+    // less slack than before, which is the point: the ceiling should still fail
+    // on the next real feature. Nothing here is a dependency; it is all first
+    // party, so this is not the "heavy dependency" case the old comment guarded.
+    //
+    // The alternative — stubbing the engine out to fit — was rejected: it would
+    // ship a UI that reports synchronisation while nothing schedules anything.
     const appChunks = built.filter((f) => /assets\/index-.*\.js$/.test(f));
     expect(appChunks.length).toBeGreaterThan(0);
     const gz = appChunks.reduce((total, f) => total + gzipSync(readFileSync(f)).length, 0);
-    expect(gz, `app JS was ${gz} bytes`).toBeLessThan(43 * 1024);
+    expect(gz, `app JS was ${gz} bytes`).toBeLessThan(47 * 1024);
   });
 
   it('keeps the Capacitor bridge out of the jarring path', () => {

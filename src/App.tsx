@@ -28,6 +28,8 @@ import { PlayerView, MiniPlayer } from '@/views/PlayerView';
 
 import { PlayerProvider, usePlayer, currentTrack } from '@/store/player';
 import { usePlayerBridge } from '@/hooks/usePlayerBridge';
+import { useRoomPlayback } from '@/hooks/useRoomPlayback';
+import { YouTubeProvider } from '@/sync/providers';
 import { useRoom } from '@/hooks/useRoom';
 import { useArtworkTexture, useMaterialSettings, useSpecularTracking } from '@/hooks/useGlass';
 import {
@@ -78,6 +80,35 @@ function Shell(): React.JSX.Element {
   const player = usePlayer();
   const bridge = usePlayerBridge(true);
   const track = currentTrack(player.state);
+
+  /* ------------------------------------------------------- room playback */
+
+  // The engine drives the same controller the UI does. Created once the player
+  // exists; until then `provider` is null and the hook does nothing, which is
+  // the honest state rather than scheduling against a player that is not there.
+  const [provider, setProvider] = useState<YouTubeProvider | null>(null);
+  useEffect(() => {
+    if (!bridge.playerReady) return;
+    const controller = bridge.controllerRef.current;
+    if (!controller) return;
+    setProvider(new YouTubeProvider(controller));
+  }, [bridge.playerReady, bridge.controllerRef]);
+
+  const roomActive = Boolean(room.snapshot);
+  useRoomPlayback({
+    room,
+    provider,
+    loaded: bridge.playerReady,
+    buffering: bridge.buffering,
+    loadedVideoId: bridge.loadedVideoId,
+    preload: (videoId, positionMs) => {
+      // Load without autoplay: the COMMIT decides when playback begins.
+      const controller = bridge.controllerRef.current;
+      controller?.load(videoId, positionMs, false);
+    },
+    follow: roomActive,
+    onStatusChange: room.reportDrift,
+  });
 
   /* ------------------------------------------------------------- identity */
 
@@ -682,6 +713,29 @@ function Shell(): React.JSX.Element {
           open={playerOpen}
           onClose={closePlayer}
           bridge={bridge}
+          onSeekRequested={
+            roomActive
+              ? (positionMs) => {
+                  // One request per gesture, carrying the sequence the UI was
+                  // showing when the user released. A seek computed against a
+                  // state that has since moved is rejected rather than applied.
+                  room.send({ type: 'SEEK', positionMs, againstSeq: room.frame?.seq });
+                }
+              : undefined
+          }
+          canControlRoom={!roomActive || room.role === 'host'}
+          sync={
+            roomActive
+              ? {
+                  phase: room.phase,
+                  connection: room.connection,
+                  ready: room.readyProgress,
+                  drift: room.driftStatus,
+                  driftMs: room.driftMs,
+                  calibrated: room.clockCalibrated,
+                }
+              : undefined
+          }
           lyricsAvailable={capabilities?.lyrics?.available ?? false}
           lyricsReason={capabilities?.lyrics?.reason ?? 'No licensed lyrics source is configured.'}
           playlists={playlists}

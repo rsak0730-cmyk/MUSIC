@@ -18,6 +18,7 @@ import { PeerList } from '@/components/PeerList';
 import { humaniseError, type RoomApi } from '@/hooks/useRoom';
 import { api, type TrackDto } from '@/lib/api';
 import type { Settings } from '@/lib/settings';
+import { SyncStatus } from '@/components/SyncStatus';
 
 export interface RoomsViewProps {
   room: RoomApi;
@@ -275,7 +276,15 @@ export function RoomsView(props: RoomsViewProps): React.JSX.Element {
           <p className="eyebrow">{isHost ? 'You are hosting' : 'You are in a room'}</p>
           <h1 className="roomhead__code">{snapshot!.code}</h1>
           <p className="roomhead__meta">
-            {snapshot!.peers.length} listening · {room.connection}
+            {snapshot!.peers.length} listening
+            <SyncStatus
+              connection={room.connection}
+              phase={room.phase}
+              ready={room.readyProgress}
+              drift={room.driftStatus}
+              driftMs={room.driftMs}
+              calibrated={room.clockCalibrated}
+            />
           </p>
         </div>
         <div className="roomhead__actions">
@@ -303,7 +312,7 @@ export function RoomsView(props: RoomsViewProps): React.JSX.Element {
             className="iconbtn iconbtn--lg"
             aria-label="Skip back 10 seconds"
             disabled={!isHost || !nowPlaying}
-            onClick={() => room.send({ type: 'SEEK', positionMs: Math.max(0, (room.frame?.positionMs ?? 0) - 10000) })}
+            onClick={() => room.send({ type: 'SEEK', positionMs: Math.max(0, room.positionNowMs - 10000), againstSeq: room.frame?.seq })}
           >
             <Icon name="back10" size={20} />
           </button>
@@ -321,7 +330,7 @@ export function RoomsView(props: RoomsViewProps): React.JSX.Element {
             className="iconbtn iconbtn--lg"
             aria-label="Skip forward 10 seconds"
             disabled={!isHost || !nowPlaying}
-            onClick={() => room.send({ type: 'SEEK', positionMs: (room.frame?.positionMs ?? 0) + 10000 })}
+            onClick={() => room.send({ type: 'SEEK', positionMs: room.positionNowMs + 10000, againstSeq: room.frame?.seq })}
           >
             <Icon name="fwd10" size={20} />
           </button>

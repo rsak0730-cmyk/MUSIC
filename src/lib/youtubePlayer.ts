@@ -17,6 +17,7 @@ export interface PlayerCallbacks {
 /* Minimal structural types for the globals the API script installs. */
 interface YTPlayer {
   loadVideoById(options: { videoId: string; startSeconds?: number }): void;
+  cueVideoById(options: { videoId: string; startSeconds?: number }): void;
   playVideo(): void;
   pauseVideo(): void;
   stopVideo(): void;
@@ -157,8 +158,13 @@ export class YouTubeController {
     if (!this.player) return;
     this.currentId = videoId;
     this.callbacks.onStatus('loading');
-    this.player.loadVideoById({ videoId, startSeconds: Math.max(0, startMs / 1000) });
-    if (!autoplay) this.player.pauseVideo();
+    const startSeconds = Math.max(0, startMs / 1000);
+    // cueVideoById, not loadVideoById-then-pause: loading with autoplay off must
+    // never begin playback. Pausing after the fact leaves a window where a room
+    // member hears half a second of audio before the server's start time, which
+    // is exactly what the prepare barrier exists to prevent.
+    if (autoplay) this.player.loadVideoById({ videoId, startSeconds });
+    else this.player.cueVideoById({ videoId, startSeconds });
     this.player.setVolume(this.volume * 100);
   }
 

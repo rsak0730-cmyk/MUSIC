@@ -235,6 +235,7 @@ describe('porcelain rules name classes that exist', () => {
     'src/views/ExploreView.tsx', 'src/views/SettingsView.tsx', 'src/views/ArtistView.tsx',
     'src/components/ChatPanel.tsx', 'src/components/Sheets.tsx',
     'src/components/AuthSheet.tsx', 'src/components/Track.tsx', 'src/components/Transport.tsx',
+    'src/components/SyncStatus.tsx',
     'src/views/PlayerView.tsx', 'src/views/FeaturesView.tsx', 'src/views/ServerSetup.tsx',
   ].map((f) => read(f)).join('\n');
 
