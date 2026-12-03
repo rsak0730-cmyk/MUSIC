@@ -197,13 +197,15 @@ export class ApiClient {
 
   /* ------------------------------------------------------------- discovery */
 
-  search(
-    query: string,
-    cursor?: string | null,
-  ): Promise<Result<{ items: SearchHit[]; nextCursor: string | null; source: string; error?: string; hint?: string }>> {
+  search(query: string, cursor?: string | null): Promise<Result<{ items: SearchHit[]; nextCursor: string | null; source: string; error?: string; hint?: string }>> {
     const params = new URLSearchParams({ q: query });
     if (cursor) params.set('cursor', cursor);
-    return this.request(`/api/search?${params}`);
+    return this.request<{ items: SearchHit[]; nextCursor: string | null; source: string }>(`/api/provider/youtube/search?${params}`)
+      .then(result => {
+        if (result.ok) return result;
+        if (result.failure.kind === 'http' && ![404, 405, 503].includes(result.failure.status)) return result;
+        return this.request(`/api/search?${params}`);
+      });
   }
 
   suggestions(query: string): Promise<Result<{ suggestions: string[] }>> {
