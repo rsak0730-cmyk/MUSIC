@@ -15,6 +15,8 @@ import './styles/components.css';
 import './styles/extras.css';
 import './styles/app.css';
 import './styles/porcelain.css';
+// Premium emerald liquid-glass theme overrides load last by design.
+import './styles/themes.css';
 import { App } from './App';
 
 const root = document.getElementById('root');
