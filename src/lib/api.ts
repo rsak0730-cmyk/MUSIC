@@ -205,7 +205,7 @@ export class ApiClient {
     return this.request<{ items: SearchHit[]; nextCursor: string | null; source: string }>(`/api/provider/youtube/search?${params}`, {}, gatewayBase)
       .then(result => {
         if (result.ok) return result;
-        if (result.failure.kind === 'http' && ![404, 405, 503].includes(result.failure.status)) return result;
+        if (result.failure.kind !== 'network' && !(result.failure.kind === 'http' && [404, 405, 503].includes(result.failure.status))) return result;
         return this.request(`/api/search?${params}`);
       });
   }
