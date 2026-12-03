@@ -109,6 +109,7 @@ export class ApiClient {
   private async request<T>(
     path: string,
     init: RequestInit & { json?: unknown } = {},
+    baseOverride?: string,
   ): Promise<Result<T>> {
     const { json, ...rest } = init;
     const headers = new Headers(rest.headers);
@@ -118,7 +119,7 @@ export class ApiClient {
     try {
       // `apiBase()` is empty on the web (relative URLs, same origin) and a real
       // origin inside the Android shell, where the backend is a different host.
-      const base = this.base ?? apiBase();
+      const base = baseOverride ?? this.base ?? apiBase();
       res = await fetch(`${base}${path}`, {
         ...rest,
         headers,
@@ -200,7 +201,8 @@ export class ApiClient {
   search(query: string, cursor?: string | null): Promise<Result<{ items: SearchHit[]; nextCursor: string | null; source: string; error?: string; hint?: string }>> {
     const params = new URLSearchParams({ q: query });
     if (cursor) params.set('cursor', cursor);
-    return this.request<{ items: SearchHit[]; nextCursor: string | null; source: string }>(`/api/provider/youtube/search?${params}`)
+    const gatewayBase = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_PROVIDER_GATEWAY_URL;
+    return this.request<{ items: SearchHit[]; nextCursor: string | null; source: string }>(`/api/provider/youtube/search?${params}`, {}, gatewayBase)
       .then(result => {
         if (result.ok) return result;
         if (result.failure.kind === 'http' && ![404, 405, 503].includes(result.failure.status)) return result;
