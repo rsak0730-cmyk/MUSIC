@@ -1715,3 +1715,105 @@ body[data-player-open='true'] { overflow: hidden; }
   text-underline-offset: 3px;
   cursor: pointer;
 }
+
+
+/* ---------------------------------------------------------------------------
+   Responsive fit and player composition
+   Keep the YouTube IFrame player visible and usable, while giving artwork and
+   playback controls a balanced layout on narrow screens.
+--------------------------------------------------------------------------- */
+
+.player__stage {
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: center;
+  justify-items: center;
+  gap: clamp(var(--s-3), 3vw, var(--s-6));
+}
+
+.player__art,
+.player__art [data-artwork-focus] {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+}
+
+.player__art .artwork {
+  width: min(100%, clamp(180px, 30vh, 340px)) !important;
+  height: auto !important;
+  aspect-ratio: 1;
+}
+
+.player__videohost {
+  width: min(100%, 420px);
+  min-width: 0;
+  flex: none;
+}
+
+@media (max-width: 720px) {
+  :root {
+    --mobile-nav-height: calc(62px + 2 * 6px);
+    --mobile-stack-gap: var(--s-3);
+    --mobile-mini-height: 64px;
+  }
+
+  /* The mini-player sits above, rather than overlapping, the floating nav. */
+  .mini {
+    bottom: calc(var(--mobile-nav-height) + 2 * var(--s-3) + env(safe-area-inset-bottom));
+  }
+
+  /* Reserve room for both floating controls so the final list row and footer
+     can always scroll fully above them. */
+  .main {
+    padding-bottom: calc(
+      var(--mobile-nav-height) + 2 * var(--s-3) +
+      var(--mobile-mini-height) + var(--s-4) +
+      env(safe-area-inset-bottom)
+    );
+  }
+
+  .player__surface {
+    max-height: 100dvh;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+
+  .player__stage {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--s-3);
+  }
+
+  .player__art .artwork {
+    width: min(42vw, 180px) !important;
+    height: auto !important;
+    aspect-ratio: 1;
+  }
+
+  .player__videohost {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .player__transport {
+    gap: clamp(6px, 2.2vw, var(--s-4));
+  }
+
+  .player__bottom {
+    padding-bottom: max(var(--s-3), env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 380px) {
+  .player__stage { gap: var(--s-2); }
+  .player__art .artwork { width: min(39vw, 148px) !important; }
+  .player__transport { gap: 4px; }
+  .player__transport .iconbtn--lg { width: 40px; height: 40px; }
+}
+
+@media (max-height: 680px) and (min-width: 721px) {
+  .player__surface { max-height: calc(100dvh - 16px); }
+  .player__stage { gap: var(--s-2); }
+  .player__art .artwork { width: min(100%, 26vh) !important; }
+}
