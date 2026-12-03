@@ -402,3 +402,8 @@ and `BUILD-INFO.txt` is present. Never claim a device test that did not happen.
 3. Ask the user what the phone did on first launch. That is the only unblocked
    information in the whole project — everything else is either done or listed in
    § 10.
+
+
+## 2026-12-03 — Premium emerald liquid-glass visual pass
+
+See `CHANGES-liquid-glass.md` for the design-only update. The visual system now uses dark emerald/black with restrained violet and cyan ambient light. CSS blur and backdrop-filter declarations have been removed from application styles; surfaces use layered gradients, translucent fills, thin luminous rims and the existing WebGL renderer. Existing screens and business logic are unchanged. Typecheck, tests, build, browser/GPU and device verification remain pending.
