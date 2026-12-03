@@ -1817,3 +1817,110 @@ body[data-player-open='true'] { overflow: hidden; }
   .player__stage { gap: var(--s-2); }
   .player__art .artwork { width: min(100%, 26vh) !important; }
 }
+
+
+/* ---------------------------------------------------------------- Explore mobile polish
+   Keep the empty state compact, readable and clear of the floating dock.
+   These rules are scoped to Explore so the other screens retain their layout. */
+.explore {
+  min-width: 0;
+}
+
+.explore > .notice {
+  color: var(--text-inverse);
+  background: rgb(8 20 24 / 78%);
+  border-color: rgb(139 190 174 / 28%);
+  line-height: 1.5;
+}
+
+.explore > .notice code {
+  color: #8ee5c1;
+  overflow-wrap: anywhere;
+}
+
+.explore > .panel {
+  min-width: 0;
+}
+
+.explore .directrow {
+  align-items: flex-end;
+  gap: var(--s-3);
+}
+
+.explore .directrow > :first-child {
+  flex: 1 1 240px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.explore > .statepanel {
+  min-height: 0;
+  padding: var(--s-5) var(--s-4);
+  border: 1px solid var(--glass-edge-soft);
+  border-radius: var(--r-lg);
+  background: rgb(8 20 24 / 52%);
+}
+
+.explore > .statepanel .statepanel__icon {
+  width: 44px;
+  height: 44px;
+  background: rgb(255 255 255 / 8%);
+  color: var(--text-inverse);
+}
+
+.explore > .statepanel .statepanel__title {
+  margin-top: var(--s-1);
+  color: var(--text-inverse);
+}
+
+.explore > .statepanel .statepanel__body {
+  color: rgb(232 242 238 / 82%);
+}
+
+@media (max-width: 720px) {
+  .explore {
+    gap: var(--s-4);
+  }
+
+  .explore .view__head {
+    margin-bottom: 0;
+  }
+
+  .explore .searchbar {
+    min-width: 0;
+    flex-wrap: nowrap;
+  }
+
+  .explore .searchbar input {
+    min-width: 0;
+  }
+
+  .explore .directrow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+  }
+
+  .explore .directrow > :first-child {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .explore > .statepanel {
+    padding: var(--s-4);
+  }
+}
+
+@media (max-width: 380px) {
+  .explore .directrow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .explore .directrow > :first-child {
+    width: 100%;
+  }
+
+  .explore .directrow > button {
+    justify-self: end;
+  }
+}
