@@ -1,0 +1,54 @@
+/* Premium emerald liquid-glass visual system. No CSS blur/backdrop filters. */
+:root {
+  color-scheme: dark;
+  --stage-0:#030907; --stage-1:#0a1b14;
+  --aurora-1:#087a50; --aurora-2:#253c87; --aurora-3:#087e86; --aurora-4:#53317c;
+  --text-1:#f2fff8; --text-2:#c3d9ce; --text-3:#8ba99b; --text-inverse:#03130c;
+  --accent:#39e59a; --accent-strong:#12b978; --accent-ink:#03130c; --accent-glow:rgb(37 230 145 / 22%);
+  --glass-tint:rgb(15 56 39 / 78%); --glass-tint-strong:rgb(5 24 17 / 90%);
+  --glass-sheen:rgb(216 255 235 / 15%); --glass-edge:rgb(151 255 204 / 34%);
+  --glass-edge-soft:rgb(151 255 204 / 16%); --glass-inner:rgb(91 211 153 / 12%);
+  --glass-shadow:0 18px 36px -24px rgb(0 0 0 / 82%);
+  --porcelain-0:rgb(13 43 31 / 92%); --porcelain-1:rgb(8 31 22 / 94%);
+  --porcelain-2:rgb(5 22 16 / 96%); --porcelain-3:rgb(3 14 10 / 98%);
+  --ink-1:#f2fff8; --ink-2:#c3d9ce; --ink-3:#8ba99b; --ink-4:#607d70;
+  --lg-fill-a:rgb(15 56 39 / 78%); --lg-fill-b:rgb(5 24 17 / 88%);
+  --lg-fill-sheet:rgb(7 31 22 / 97%);
+  --lg-spec:radial-gradient(120% 90% at 0% 0%,rgb(216 255 235 / 15%),transparent 46%),radial-gradient(90% 70% at 100% 100%,rgb(37 230 145 / 9%),transparent 62%),linear-gradient(145deg,rgb(255 255 255 / 4%),transparent 42%);
+  --lg-rim:inset 0 1px 0 rgb(224 255 239 / 24%),inset 1px 0 0 rgb(118 255 194 / 9%),inset 0 -1px 0 rgb(0 0 0 / 38%);
+  --lg-edge:1px solid rgb(118 255 194 / 20%);
+  --fx-spring:cubic-bezier(.34,1.4,.64,1); --fx-ease:cubic-bezier(.32,.72,0,1);
+}
+:root body,.stage {
+  background:radial-gradient(62% 48% at 8% 0%,rgb(0 157 95 / 20%),transparent 72%),radial-gradient(54% 44% at 94% 18%,rgb(53 74 166 / 18%),transparent 72%),radial-gradient(62% 50% at 55% 108%,rgb(0 133 129 / 15%),transparent 70%),linear-gradient(180deg,#081a13 0%,#030907 58%,#020605 100%);
+  background-attachment:fixed;
+}
+:root :is(.panel,.promo,.queue,.peers,.ticket,.inlineform,.acard,.plcard,.resume,.nowbar,.searchbar,.suggest,.porcelain,.porcelain-plate,.btn--glass,.field__control,.segmented,.chat__input,.chat__form input,.codeinput,.tcard__like,.artwork__badge,.reaction-btn,.tab[data-active],.tab[aria-selected='true'],.chipbtn[data-active],.iconbtn--lg,.sheet,.player__surface,.mini,.menu,.player__addmenu,.toast,.sidebar) {
+  background:var(--lg-spec),linear-gradient(155deg,var(--lg-fill-a),var(--lg-fill-b));
+  border-color:var(--glass-edge-soft); box-shadow:var(--lg-rim),var(--glass-shadow); color:var(--ink-1);
+}
+:root :is(.sheet,.player__surface,.mini,.menu,.player__addmenu,.toast) {
+  background:var(--lg-spec),linear-gradient(155deg,rgb(13 48 34 / 98%),rgb(3 16 11 / 98%));
+  border:1px solid var(--glass-edge);
+}
+:root .sheet-scrim { background:rgb(0 5 3 / 76%); }
+:root .nav__liquid {
+  background:radial-gradient(120% 90% at 20% 0%,rgb(211 255 231 / 25%),transparent 64%),linear-gradient(180deg,rgb(22 117 75 / 72%),rgb(5 53 34 / 88%));
+  border:1px solid rgb(137 255 197 / 35%); box-shadow:inset 0 1px 0 rgb(225 255 238 / 25%),0 5px 18px rgb(0 0 0 / 28%);
+}
+:root .btn--accent {
+  color:#03130c; background:radial-gradient(130% 100% at 20% 0%,rgb(255 255 255 / 35%),transparent 56%),linear-gradient(165deg,#55f0ad,#16b978 72%,#078b59);
+  border:1px solid rgb(202 255 228 / 44%); box-shadow:inset 0 1px 0 rgb(255 255 255 / 35%),0 8px 22px -12px rgb(33 229 145 / 70%);
+}
+:root :is(.view__title,h1,h2,h3) { color:#f2fff8; }
+:root :is(input,textarea,select) { color:var(--ink-1); }
+:root ::placeholder { color:#769487; }
+:root .stage__bloom { opacity:.58; mix-blend-mode:screen; }
+:root .stage__grain { opacity:.055; }
+:root :is(.player__glow,.player__artglow) {
+  filter:none; background:radial-gradient(ellipse at center,rgb(22 214 133 / 20%),rgb(18 105 95 / 8%) 38%,transparent 72%); opacity:.8;
+}
+:root .player__artimg { box-shadow:0 22px 48px -24px rgb(0 0 0 / 90%),0 0 0 1px rgb(151 255 204 / 20%); }
+:root .nav__item[aria-current='page'] { color:#64f4b0; }
+:root :is(*,*::before,*::after) { -webkit-backdrop-filter:none !important; backdrop-filter:none !important; }
+@media (prefers-reduced-motion:reduce) { :root * { animation-duration:1ms !important; transition-duration:1ms !important; } }
